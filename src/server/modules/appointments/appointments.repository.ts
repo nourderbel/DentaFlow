@@ -38,7 +38,8 @@ export async function patientExists(connection: PoolConnection, tenantId: number
 
 export async function practitionerExists(connection: PoolConnection, tenantId: number, id: number) {
   const rows = await connection.query(
-    "SELECT id FROM users WHERE id = ? AND tenant_id = ? AND is_active = 1 AND deleted_at IS NULL", [id, tenantId],
+    "SELECT id FROM users WHERE id = ? AND tenant_id = ? AND is_active = 1 AND deleted_at IS NULL AND role = 'DENTIST'",
+    [id, tenantId],
   );
   return rows.length > 0;
 }

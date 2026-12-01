@@ -5,7 +5,10 @@ export function formatLocale(locale: Locale): string {
 }
 
 export function formatMoney(value: number): string {
-  return `${new Intl.NumberFormat("fr-TN", { maximumFractionDigits: 3 }).format(Number(value) || 0)} DT`;
+  return `${new Intl.NumberFormat("fr-TN", {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  }).format(Number(value) || 0)} DT`;
 }
 
 export function formatDate(

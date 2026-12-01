@@ -37,11 +37,14 @@ export function PatientCombobox({
 
   // Synchronise le libellé affiché lorsqu'un patient est sélectionné
   useEffect(() => {
-    if (selectedPatient) {
-      setQuery(`${selectedPatient.firstName} ${selectedPatient.lastName} — ${selectedPatient.patientNumber}`);
-    } else if (!isOpen) {
-      setQuery("");
-    }
+    const timeoutId = window.setTimeout(() => {
+      if (selectedPatient) {
+        setQuery(`${selectedPatient.firstName} ${selectedPatient.lastName} — ${selectedPatient.patientNumber}`);
+      } else if (!isOpen) {
+        setQuery("");
+      }
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
   }, [selectedPatient, isOpen]);
 
   // Fermer la liste déroulante lors d'un clic en dehors
@@ -136,7 +139,7 @@ export function PatientCombobox({
           <Icon
             name="search"
             size={16}
-            className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+            className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-400"
           />
 
           <input

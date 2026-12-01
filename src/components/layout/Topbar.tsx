@@ -117,7 +117,7 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
 
       <div ref={searchRef} className="relative hidden min-w-0 max-w-sm flex-1 lg:block">
         <form onSubmit={submitSearch} className="relative">
-          <Icon name="search" size={16} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Icon name="search" size={16} className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
             onFocus={() => { if (search.trim()) setSearchOpen(true); }}
@@ -145,7 +145,7 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
                 className="block border-b border-line px-4 py-2.5 last:border-0 hover:bg-slate-50"
               >
                 <span className="block text-xs font-semibold text-ink">{patient.firstName} {patient.lastName}</span>
-                <span className="mt-0.5 block text-[11px] text-slate-400">{patient.patientNumber} · {patient.phone}</span>
+                <span className="mt-0.5 block text-xs text-slate-500">{patient.patientNumber} · {patient.phone}</span>
               </Link>
             ))}
             {!searchLoading && !searchError && searchResults.length > 0 && (
@@ -161,12 +161,12 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
         <div className="relative" ref={notificationsRef}>
           <button type="button" aria-label={t("topbar.notifications")} aria-expanded={notificationsOpen} onClick={() => setNotificationsOpen((open) => !open)} className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-100">
             <Icon name="bell" size={16} />
-            {unreadCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}
+            {unreadCount > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[11px] font-bold leading-4 text-white">{unreadCount > 99 ? "99+" : unreadCount}</span>}
           </button>
           {notificationsOpen && <div className="absolute right-0 top-11 z-40 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
-              <div><p className="text-sm font-semibold text-ink">{locale === "ar" ? "الإشعارات" : "Notifications"}</p><p className="text-[11px] text-slate-500">{locale === "ar" ? `${unreadCount} غير مقروء` : `${unreadCount} non lue(s)`}</p></div>
-              {unreadCount > 0 && <button type="button" onClick={() => void markRead(notifications.filter((item) => !item.read).map((item) => item.key))} className="text-[11px] font-semibold text-accent">{locale === "ar" ? "تحديد الكل كمقروء" : "Tout lire"}</button>}
+              <div><p className="text-sm font-semibold text-ink">{locale === "ar" ? "الإشعارات" : "Notifications"}</p><p className="text-xs text-slate-600">{locale === "ar" ? `${unreadCount} غير مقروء` : `${unreadCount} non lue(s)`}</p></div>
+              {unreadCount > 0 && <button type="button" onClick={() => void markRead(notifications.filter((item) => !item.read).map((item) => item.key))} className="text-xs font-semibold text-accent">{locale === "ar" ? "تحديد الكل كمقروء" : "Tout lire"}</button>}
             </div>
             {notificationsError && <p role="alert" className="px-4 py-3 text-xs text-rose-600">{notificationsError}</p>}
             {notificationsLoading && notifications.length === 0 ? <p className="px-4 py-6 text-center text-xs text-slate-500">{t("common.loading")}</p>
@@ -177,7 +177,7 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
                     return <li key={item.key}>
                       <Link href={item.href} onClick={async (event) => { if (!await markRead([item.key])) event.preventDefault(); else setNotificationsOpen(false); }} className={`flex gap-3 border-b border-line px-4 py-3 hover:bg-slate-50 ${item.read ? "" : "bg-violet-50/40"}`}>
                         <Icon name={category.icon} size={16} className="mt-0.5 shrink-0 text-accent" />
-                        <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 text-xs font-semibold text-ink">{notificationTitle(item, locale)}{!item.read && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />}</span><span className="mt-1 block truncate text-[11px] text-slate-600">{item.description}</span><span className="mt-1 block truncate text-[10px] text-slate-400">{category[locale]}{item.context ? ` · ${item.context}` : ""}</span></span>
+                        <span className="min-w-0 flex-1"><span className="flex items-center gap-1.5 text-sm font-semibold text-ink">{notificationTitle(item, locale)}{!item.read && <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />}</span><span className="mt-1 block truncate text-xs text-slate-600">{item.description}</span><span className="mt-1 block truncate text-xs text-slate-500">{category[locale]}{item.context ? ` · ${item.context}` : ""}</span></span>
                       </Link>
                     </li>;
                   })}
@@ -192,15 +192,15 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
         <div className="relative" ref={profileRef}>
           <button type="button" onClick={() => setProfileOpen((open) => !open)} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50">
             <span className="grid h-8 w-8 place-items-center rounded-full bg-blue-500 text-xs font-bold text-white">{initials(userName)}</span>
-            <span className="hidden max-w-32 text-left sm:block"><span className="block truncate text-xs font-semibold text-ink">{userName}</span><span className="block truncate text-[10px] text-slate-400">{role}</span></span>
+            <span className="hidden max-w-32 text-left sm:block"><span className="block truncate text-xs font-semibold text-ink">{userName}</span><span className="block truncate text-xs text-slate-500">{role}</span></span>
             <Icon name="chevronDown" size={14} className="text-slate-400" />
           </button>
           {profileOpen && (
             <div className="absolute right-0 top-11 z-30 w-56 rounded-xl border border-line bg-white p-2 shadow-lg">
-              <div className="border-b border-line px-3 pb-2"><p className="text-sm font-semibold text-ink">{userName}</p><p className="text-xs text-slate-400">{role}</p></div>
-              <Link href="/settings" onClick={() => setProfileOpen(false)} className="mt-1 flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"><Icon name="settings" size={14} /> {t("topbar.profileSettings")}</Link>
-              <Link href="/settings" onClick={() => setProfileOpen(false)} className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-slate-600 hover:bg-slate-50"><Icon name="shield" size={14} /> {t("topbar.permissions")}</Link>
-              <button type="button" onClick={logout} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-rose-600 hover:bg-rose-50"><Icon name="logout" size={14} /> {t("topbar.logout")}</button>
+              <div className="border-b border-line px-3 pb-2"><p className="text-sm font-semibold text-ink">{userName}</p><p className="text-sm text-slate-600">{role}</p></div>
+              <Link href="/settings" onClick={() => setProfileOpen(false)} className="mt-1 flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Icon name="settings" size={16} /> {t("topbar.profileSettings")}</Link>
+              <Link href="/settings" onClick={() => setProfileOpen(false)} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Icon name="shield" size={16} /> {t("topbar.permissions")}</Link>
+              <button type="button" onClick={logout} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-700 hover:bg-rose-50"><Icon name="logout" size={16} /> {t("topbar.logout")}</button>
             </div>
           )}
         </div>

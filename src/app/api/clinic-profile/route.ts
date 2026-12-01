@@ -29,10 +29,11 @@ export const GET = withAuth(async (_request, session) => {
     email: string | null;
   } | undefined;
   if (!clinic) throw new Error("Informations du cabinet introuvables pour ce compte.");
+  const normalizedName = /dentaflow|dentalflow/i.test(clinic.name) ? "DentaClinic" : clinic.name;
 
   return NextResponse.json({
     data: {
-      name: clinic.name,
+      name: normalizedName,
       address: clinic.address ?? "",
       city: clinic.city ?? "",
       governorate: clinic.governorate ?? "",

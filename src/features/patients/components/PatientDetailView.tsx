@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -74,7 +74,7 @@ function buildPrescriptionPdf(data: PrescriptionPdfData) {
   const adviceRows = (data.instructions || "Aucune consigne particuliere.").match(/.{1,56}(\s|$)/g)?.slice(0, 4) ?? [];
   const content = [
     "q", "0.45 0.35 0.85 rg", "0 520 420 75 re", "f", "Q",
-    pdfTextAt(35, 578, 18, data.clinicName || "DentaClinic", "1 1 1 rg"),
+    pdfTextAt(35, 578, 18, "DentaClinic", "1 1 1 rg"),
     pdfTextAt(35, 561, 9, "CABINET DENTAIRE - ORDONNANCE", "1 1 1 rg"),
     ...clinicContactLines.map((line, index) => pdfTextAt(35, 546 - (index * 11), 8.5, line, "1 1 1 rg")),
     pdfTextAt(30, 505, 16, "ORDONNANCE"),
@@ -139,6 +139,8 @@ function openPrescriptionPdf(data: PrescriptionPdfData) {
 
 const upperTeeth = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];
 const lowerTeeth = [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38];
+const upperChildTeeth = [55, 54, 53, 52, 51, 61, 62, 63, 64, 65];
+const lowerChildTeeth = [85, 84, 83, 82, 81, 71, 72, 73, 74, 75];
 const clinicalStatuses = ["Sain", "Carie", "Obturation", "Couronne", "Bridge", "Implant", "Endodontie", "Extraction", "Absente", "Planifié", "Prothèse", "Facette", "Fracture", "Mobilité", "Infection", "Autre"];
 const statusKeys: Record<string, string> = {
   Sain: "status.healthy", Carie: "status.cavity", Obturation: "status.filling", Couronne: "status.crown",
@@ -297,23 +299,8 @@ type FinanceDetails = {
 };
 type PractitionerOption = { id: number; name: string };
 type AppointmentStatus = "PENDING" | "CONFIRMED" | "ARRIVED" | "IN_CONSULTATION" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
-type PatientDocument = {
-  id: number;
-  category: "Analyse" | "Scanner / imagerie" | "Autre";
-  fileName: string;
-  mimeType: string;
-  fileSize: number;
-  uploadedAt: string;
-};
-
-type PatientRecording = {
-  id: number;
-  mimeType: string;
-  sizeBytes: number;
-  durationMs: number;
-  label: string | null;
-  createdAt: string;
-};
+type LeftPatientBlock = "medical" | "consultations" | "odontogram" | "documents" | "audio" | "treatment";
+const DEFAULT_LEFT_PATIENT_BLOCKS: LeftPatientBlock[] = ["medical", "consultations", "odontogram", "treatment"];
 
 function toMilli(value: string | number) {
   const amount = Number(value);
@@ -321,18 +308,11 @@ function toMilli(value: string | number) {
 }
 
 export function PatientDetailView({ patient: p, canArchive }: Props) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [documents, setDocuments] = useState<PatientDocument[]>([]);
-  const [documentsLoading, setDocumentsLoading] = useState(true);
-  const [documentCategory, setDocumentCategory] = useState<PatientDocument["category"]>("Analyse");
-  const [documentFile, setDocumentFile] = useState<File | null>(null);
-  const [documentSaving, setDocumentSaving] = useState(false);
-  const [documentError, setDocumentError] = useState("");
-  const documentInputRef = useRef<HTMLInputElement>(null);
   const [odontogramOpen, setOdontogramOpen] = useState(false);
   const [selectedTooth, setSelectedTooth] = useState<number | null>(null);
   const [toothStatus, setToothStatus] = useState("Sain");
@@ -345,6 +325,8 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [toothStates, setToothStates] = useState<Record<number, { initialStatus: string; initialNote: string; currentStatus: string; currentNote: string }>>({});
   const [savingTooth, setSavingTooth] = useState(false);
   const [odontogramView, setOdontogramView] = useState<OdontogramView>("current");
+  const [patientDentition, setPatientDentition] = useState<"adult" | "child">("adult");
+  const [savingDentition, setSavingDentition] = useState(false);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [treatmentOptions, setTreatmentOptions] = useState<string[]>([]);
   const additionalTreatmentOptions = treatmentOptions.filter((act) => !catalogActNames.has(act.toLocaleLowerCase()));
@@ -353,6 +335,8 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [financeLoading, setFinanceLoading] = useState(true);
   const [financeRole, setFinanceRole] = useState("");
   const [selectedFinance, setSelectedFinance] = useState<TreatmentFinance | null>(null);
+  const [leftBlockOrder, setLeftBlockOrder] = useState<LeftPatientBlock[]>(DEFAULT_LEFT_PATIENT_BLOCKS);
+  const [draggedLeftBlock, setDraggedLeftBlock] = useState<LeftPatientBlock | null>(null);
   const [financeDetails, setFinanceDetails] = useState<FinanceDetails>({ payments: [], priceHistory: [] });
   const [financeDetailsLoading, setFinanceDetailsLoading] = useState(false);
   const [financeSaving, setFinanceSaving] = useState(false);
@@ -412,23 +396,54 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
     dentist: "Praticien", plannedDate: new Date().toISOString().slice(0, 10),
   });
 
-  // --- Patient audio recording state ---
-  const [patientRecordings, setPatientRecordings] = useState<PatientRecording[]>([]);
-  const [recordingsLoading, setRecordingsLoading] = useState(true);
-  const [audioConsent, setAudioConsent] = useState(false);
-  const [audioRecording, setAudioRecording] = useState(false);
-  const [audioUploading, setAudioUploading] = useState(false);
-  const [audioElapsedMs, setAudioElapsedMs] = useState(0);
-  const [audioDurationMs, setAudioDurationMs] = useState(0);
-  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  const [audioUrl, setAudioUrl] = useState("");
-  const [audioError, setAudioError] = useState("");
-  const [audioLabel, setAudioLabel] = useState("");
-  const audioRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
-  const audioElapsedRef = useRef(0);
-  const audioDiscardRef = useRef(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem(`dentaclinic-patient-layout-${p.id}`);
+        if (!saved) return;
+        const parsed = JSON.parse(saved) as LeftPatientBlock[];
+        if (Array.isArray(parsed) && parsed.length === DEFAULT_LEFT_PATIENT_BLOCKS.length
+          && DEFAULT_LEFT_PATIENT_BLOCKS.every((block) => parsed.includes(block))) {
+          setLeftBlockOrder(parsed);
+        }
+      } catch {
+        setLeftBlockOrder(DEFAULT_LEFT_PATIENT_BLOCKS);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [p.id]);
+
+  function moveLeftBlock(source: LeftPatientBlock | null, target: LeftPatientBlock) {
+    if (!source || source === target) return;
+    const next = leftBlockOrder.filter((block) => block !== source);
+    next.splice(next.indexOf(target), 0, source);
+    setLeftBlockOrder(next);
+    window.localStorage.setItem(`dentaclinic-patient-layout-${p.id}`, JSON.stringify(next));
+  }
+
+  function leftBlockDragProps(block: LeftPatientBlock) {
+    return {
+      draggable: true,
+      style: { order: leftBlockOrder.indexOf(block) },
+      onDragStart: (event: DragEvent<HTMLDivElement>) => {
+        setDraggedLeftBlock(block);
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", block);
+      },
+      onDragOver: (event: DragEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      },
+      onDrop: (event: DragEvent<HTMLDivElement>) => {
+        event.preventDefault();
+        moveLeftBlock(draggedLeftBlock, block);
+      },
+      onDragEnd: () => {
+        setDraggedLeftBlock(null);
+      },
+    };
+  }
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -499,10 +514,12 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         return response.json() as Promise<{
           data: Array<{ toothNumber: number; initialStatus: string; initialNote: string | null; currentStatus: string; currentNote: string | null }>;
           clinicalStatuses: string[];
+          dentitionType?: "adult" | "child";
         }>;
       })
-      .then(({ data, clinicalStatuses }) => {
+      .then(({ data, clinicalStatuses, dentitionType }) => {
         setCustomClinicalStatuses(clinicalStatuses);
+        setPatientDentition(dentitionType === "child" ? "child" : "adult");
         setToothStates(Object.fromEntries(data.map((item) => [item.toothNumber, {
           initialStatus: item.initialStatus,
           initialNote: item.initialNote ?? "",
@@ -512,57 +529,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       })
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Chargement de l'odontogramme impossible."));
   }, [p.id]);
-
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/patients/${p.id}/documents`, { cache: "no-store" })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error ?? "Chargement des documents impossible.");
-        return body as { data: PatientDocument[] };
-      })
-      .then(({ data }) => { if (active) setDocuments(data); })
-      .catch((loadError: unknown) => {
-        if (active) setDocumentError(loadError instanceof Error ? loadError.message : "Chargement des documents impossible.");
-      })
-      .finally(() => { if (active) setDocumentsLoading(false); });
-    return () => { active = false; };
-  }, [p.id]);
-
-  // --- Load existing patient recordings ---
-  useEffect(() => {
-    let active = true;
-    fetch(`/api/patients/${p.id}/recordings`, { cache: "no-store" })
-      .then(async (response) => {
-        const body = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(body.error ?? "Chargement des enregistrements impossible.");
-        return body as { data: PatientRecording[] };
-      })
-      .then(({ data }) => { if (active) setPatientRecordings(data); })
-      .catch(() => { /* silent: recordings feature is optional */ })
-      .finally(() => { if (active) setRecordingsLoading(false); });
-    return () => { active = false; };
-  }, [p.id]);
-
-  // --- Audio recording elapsed timer ---
-  useEffect(() => {
-    if (!audioRecording) return;
-    const timer = window.setInterval(() => {
-      const elapsed = Math.min(audioElapsedRef.current + 500, 30 * 60 * 1000);
-      audioElapsedRef.current = elapsed;
-      setAudioElapsedMs(elapsed);
-      if (elapsed >= 30 * 60 * 1000 && audioRecorderRef.current?.state === "recording") {
-        audioRecorderRef.current.stop();
-      }
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [audioRecording]);
-
-  // --- Cleanup audio stream & preview URL ---
-  useEffect(() => () => {
-    audioStreamRef.current?.getTracks().forEach((track) => track.stop());
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-  }, [audioUrl]);
 
   useEffect(() => {
     fetch(`/api/patients/${p.id}/treatments`)
@@ -794,7 +760,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       if (!response.ok) throw new Error(body.error ?? "Chargement des informations du cabinet impossible.");
       const { data } = body as { data: { name: string; address: string; city: string; governorate: string; phone: string; email: string } };
       const address = [data.address, data.city, data.governorate].filter(Boolean).join(" · ");
-      setClinicDocumentDetails({ name: data.name, address, phone: data.phone, email: data.email });
+      setClinicDocumentDetails({ name: "DentaClinic", address, phone: data.phone, email: data.email });
       setPrescription((current) => ({
         ...current,
         practitionerAddress: address,
@@ -822,19 +788,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
     setAppointmentOpen(true);
   }
 
-  function openClinicalConsultationForm() {
-    setConsultationForm({
-      date: new Date().toISOString().slice(0, 10),
-      reason: "",
-      diagnosis: "",
-      anamnesis: "",
-      treatment: "",
-      recommendations: "",
-      nextAppointmentDate: "",
-    });
-    setConsultationError("");
-    setConsultationOpen(true);
-  }
 
   async function savePatientAppointment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -901,168 +854,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
     }
   }
 
-  async function uploadPatientDocument(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!documentFile) {
-      setDocumentError("Sélectionnez un document avant de l’ajouter.");
-      return;
-    }
-    setDocumentSaving(true);
-    setDocumentError("");
-    try {
-      const formData = new FormData();
-      formData.set("file", documentFile);
-      formData.set("category", documentCategory);
-      const response = await fetch(`/api/patients/${p.id}/documents`, { method: "POST", body: formData });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error ?? "Ajout du document impossible.");
-      const { data } = body as { data: PatientDocument };
-      setDocuments((current) => [data, ...current]);
-      setDocumentFile(null);
-      if (documentInputRef.current) documentInputRef.current.value = "";
-      setSuccess("Le document a été ajouté au dossier du patient.");
-    } catch (uploadError) {
-      setDocumentError(uploadError instanceof Error ? uploadError.message : "Ajout du document impossible.");
-    } finally {
-      setDocumentSaving(false);
-    }
-  }
-
-  function formatFileSize(bytes: number) {
-    return bytes < 1024 * 1024
-      ? `${Math.max(1, Math.round(bytes / 1024))} Ko`
-      : `${(bytes / (1024 * 1024)).toFixed(1)} Mo`;
-  }
-
-  function clearAudioPreview() {
-    if (audioUrl) URL.revokeObjectURL(audioUrl);
-    setAudioUrl("");
-    setAudioBlob(null);
-    setAudioDurationMs(0);
-    setAudioElapsedMs(0);
-    audioElapsedRef.current = 0;
-  }
-
-  async function startPatientRecording() {
-    setAudioError("");
-    clearAudioPreview();
-    if (!window.isSecureContext) {
-      setAudioError("Le microphone nécessite une connexion sécurisée HTTPS ou localhost.");
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setAudioError("L'enregistrement audio n'est pas pris en charge par ce navigateur.");
-      return;
-    }
-    if (!audioConsent) {
-      setAudioError("Confirmez d'abord le consentement explicite du patient.");
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioStreamRef.current = stream;
-      const preferredType = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"]
-        .find((type) => MediaRecorder.isTypeSupported(type));
-      const recorder = preferredType ? new MediaRecorder(stream, { mimeType: preferredType }) : new MediaRecorder(stream);
-      audioRecorderRef.current = recorder;
-      audioChunksRef.current = [];
-      audioDiscardRef.current = false;
-      audioElapsedRef.current = 0;
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunksRef.current.push(event.data);
-      };
-      recorder.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        audioStreamRef.current = null;
-        setAudioRecording(false);
-        if (audioDiscardRef.current) {
-          audioDiscardRef.current = false;
-          return;
-        }
-        const elapsed = audioElapsedRef.current;
-        const mimeType = recorder.mimeType || preferredType || "";
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        const normalizedType = mimeType.split(";")[0];
-        if (elapsed < 1000 || !["audio/webm", "audio/mp4"].includes(normalizedType)) {
-          setAudioError("Enregistrement trop court ou format non pris en charge.");
-          return;
-        }
-        setAudioBlob(blob);
-        setAudioDurationMs(elapsed);
-        setAudioUrl(URL.createObjectURL(blob));
-        void savePatientRecording(blob, elapsed);
-      };
-      recorder.start(1000);
-      setAudioElapsedMs(0);
-      setAudioRecording(true);
-    } catch (reason) {
-      audioStreamRef.current?.getTracks().forEach((track) => track.stop());
-      audioStreamRef.current = null;
-      if (reason instanceof DOMException) {
-        if (reason.name === "NotAllowedError" || reason.name === "SecurityError") {
-          setAudioError("Accès au microphone refusé. Autorisez le microphone dans les paramètres du navigateur.");
-        } else if (reason.name === "NotFoundError" || reason.name === "DevicesNotFoundError") {
-          setAudioError("Aucun microphone détecté sur cet appareil.");
-        } else if (reason.name === "NotReadableError" || reason.name === "TrackStartError") {
-          setAudioError("Le microphone est utilisé ou inaccessible. Fermez les autres applications qui l’utilisent.");
-        } else if (reason.name === "AbortError") {
-          setAudioError("L’accès au microphone a été interrompu. Réessayez.");
-        } else {
-          setAudioError(`Impossible de démarrer le microphone : ${reason.message || reason.name}.`);
-        }
-      } else {
-        setAudioError("Impossible de démarrer le microphone.");
-      }
-    }
-  }
-
-  function stopPatientRecording(discard = false) {
-    audioDiscardRef.current = discard;
-    if (audioRecorderRef.current && audioRecorderRef.current.state !== "inactive") audioRecorderRef.current.stop();
-  }
-
-  async function savePatientRecording(blob = audioBlob, durationMs = audioDurationMs) {
-    if (!blob) return;
-    setAudioUploading(true);
-    setAudioError("");
-    try {
-      const mimeType = blob.type.split(";")[0];
-      const formData = new FormData();
-      formData.set("file", new File([blob], "patient-audio", { type: mimeType }));
-      formData.set("durationMs", String(Math.round(durationMs)));
-      formData.set("consent", "true");
-      if (audioLabel.trim()) formData.set("label", audioLabel.trim());
-      const response = await fetch(`/api/patients/${p.id}/recordings`, { method: "POST", body: formData });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Enregistrement impossible.");
-      setPatientRecordings((current) => [body.data as PatientRecording, ...current]);
-      clearAudioPreview();
-      setAudioConsent(false);
-      setAudioLabel("");
-      setSuccess("L'enregistrement audio a été sauvegardé dans le dossier du patient et ajouté aux consultations.");
-    } catch (reason) {
-      setAudioError(reason instanceof Error ? reason.message : "Enregistrement impossible.");
-    } finally {
-      setAudioUploading(false);
-    }
-  }
-
-  async function deletePatientRecording(recordingId: number) {
-    if (!window.confirm("Voulez-vous vraiment supprimer cet enregistrement audio ?")) return;
-    try {
-      const response = await fetch(`/api/patients/${p.id}/recordings/${recordingId}`, { method: "DELETE" });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error ?? "Suppression impossible.");
-      setPatientRecordings((current) => current.filter((r) => r.id !== recordingId));
-      setSuccess("L'enregistrement audio a été supprimé.");
-    } catch (reason) {
-      setAudioError(reason instanceof Error ? reason.message : "Suppression impossible.");
-    }
-  }
-
-  const audioMinutes = Math.floor(audioElapsedMs / 60000).toString().padStart(2, "0");
-  const audioSeconds = Math.floor((audioElapsedMs % 60000) / 1000).toString().padStart(2, "0");
-
   async function saveToothState() {
     if (!selectedTooth) return;
     setSavingTooth(true);
@@ -1117,6 +908,28 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const paidTotal = finances.reduce((total, item) => total + toMilli(item.totalPaid), 0) / 1000;
   const remainingTotal = finances.reduce((total, item) => total + toMilli(item.remaining), 0) / 1000;
 
+  async function changePatientDentition(dentitionType: "adult" | "child") {
+    if (savingDentition) return;
+    setSavingDentition(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/patients/${p.id}/odontogram`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dentitionType }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Modification de la dentition impossible.");
+      setPatientDentition(dentitionType);
+      setSelectedTooth(null);
+      setSuccess(dentitionType === "child" ? "Dentition enfant sélectionnée." : "Dentition adulte sélectionnée.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Modification de la dentition impossible.");
+    } finally {
+      setSavingDentition(false);
+    }
+  }
+
   async function archive() {
     if (!confirm(`Archiver le dossier de ${p.firstName} ${p.lastName} ? Il disparaîtra des listes.`)) return;
     try {
@@ -1166,7 +979,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         <div className="flex flex-wrap gap-2">
           <ActionButton icon={<Icon name="edit" size={14} />} onClick={() => setEditing(true)}>{t("common.edit")}</ActionButton>
           <ActionButton icon={<Icon name="calendar" size={14} />} onClick={openAppointmentForm}>{t("patient.appointment")}</ActionButton>
-          <ActionButton icon={<Icon name="clipboard" size={14} />} onClick={openClinicalConsultationForm}>Consultation clinique</ActionButton>
           <ActionButton icon={<Icon name="file" size={14} />} onClick={openPrescriptionForm}>Ordonnance</ActionButton>
           {canArchive && <Button variant="danger" className="px-3 py-2 text-sm" onClick={archive}>{t("patient.archive")}</Button>}
         </div>
@@ -1176,10 +988,12 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       {success && <p className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{success}</p>}
 
       <div className="grid gap-3 lg:grid-cols-3">
-        <div className="space-y-3 lg:col-span-2">
+        <div className="flex flex-col gap-3 lg:col-span-2">
+          <div {...leftBlockDragProps("medical")} className="cursor-grab active:cursor-grabbing">
           <Card>
             <div className="mb-3 flex items-start justify-between">
               <div><h2 className="text-base font-bold text-ink">{t("patient.medicalInfo")}</h2><p className="text-xs text-slate-400">{t("patient.confidential")}</p></div>
+              <span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-400" title="Glisser pour déplacer">⋮⋮</span>
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <Info label="Allergies médicamenteuses" value={p.allergies || "Aucune allergie connue"} />
@@ -1190,181 +1004,52 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               <Info label="Profession / situation familiale" value={[p.profession, p.maritalStatus].filter(Boolean).join(" · ") || "—"} />
             </div>
           </Card>
+          </div>
 
-          <Card>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-ink">Documents médicaux</h2>
-                <p className="mt-1 text-xs text-slate-500">Analyses, scanners, radiographies et autres documents utiles au suivi.</p>
-              </div>
-              <span className="rounded-full bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">{documents.length} document(s)</span>
-            </div>
-            <form onSubmit={uploadPatientDocument} className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-4">
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_190px_auto] sm:items-end">
-                <label className="text-xs font-semibold text-slate-700">
-                  Choisir un document
-                  <input
-                    ref={documentInputRef}
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg,.webp,.dcm,application/pdf,image/png,image/jpeg,image/webp,application/dicom"
-                    onChange={(event) => { setDocumentFile(event.target.files?.[0] ?? null); setDocumentError(""); }}
-                    className="mt-1 block w-full rounded-lg border border-line bg-white text-xs text-slate-600 file:mr-3 file:border-0 file:bg-accent/10 file:px-3 file:py-2.5 file:text-xs file:font-semibold file:text-accent hover:file:bg-accent/15"
-                    required
-                  />
-                </label>
-                <label className="text-xs font-semibold text-slate-700">
-                  Catégorie
-                  <select value={documentCategory} onChange={(event) => setDocumentCategory(event.target.value as PatientDocument["category"])} className="mt-1 block h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/10">
-                    <option>Analyse</option>
-                    <option>Scanner / imagerie</option>
-                    <option>Autre</option>
-                  </select>
-                </label>
-                <Button type="submit" variant="primary" className="h-10" disabled={documentSaving || documentsLoading}>
-                  <Icon name="upload" size={14} /> {documentSaving ? "Ajout…" : "Ajouter"}
-                </Button>
-              </div>
-              <p className="mt-2 text-[11px] text-slate-400">Formats acceptés : PDF, PNG, JPG, WEBP et DICOM (.dcm), jusqu’à 15 Mo par fichier.</p>
-              {documentError && <p role="alert" className="mt-2 text-xs text-rose-600">{documentError}</p>}
-            </form>
-            <div className="mt-4">
-              {documentsLoading ? <p className="py-4 text-center text-sm text-slate-400">Chargement des documents…</p>
-                : documentError && documents.length === 0 ? <p role="alert" className="py-4 text-sm text-rose-600">{documentError}</p>
-                  : documents.length === 0 ? <div className="rounded-lg bg-slate-50 px-4 py-6 text-center">
-                    <Icon name="file" size={22} className="mx-auto text-slate-300" />
-                    <p className="mt-2 text-sm font-medium text-slate-600">Aucun document médical</p>
-                    <p className="mt-1 text-xs text-slate-400">Les documents ajoutés seront conservés dans ce dossier patient.</p>
-                  </div>
-                    : <ul className="divide-y divide-line">
-                      {documents.map((document) => (
-                        <li key={document.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent/10 text-accent"><Icon name="file" size={16} /></span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-ink">{document.fileName}</p>
-                              <p className="text-xs text-slate-400">{document.category} · {formatFileSize(document.fileSize)} · {new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : "fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(document.uploadedAt))}</p>
-                            </div>
-                          </div>
-                          <a
-                            href={`/api/patients/${p.id}/documents/${document.id}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-2 text-xs font-semibold text-accent transition hover:border-accent/40 hover:bg-accent/5"
-                          >
-                            <Icon name={document.mimeType === "application/dicom" ? "download" : "eye"} size={14} />
-                            {document.mimeType === "application/dicom" ? "Télécharger" : "Consulter"}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>}
-            </div>
-          </Card>
-
-          <Card>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="text-base font-bold text-ink">Enregistrements audio</h2>
-                <p className="mt-1 text-xs text-slate-500">Dictées vocales, notes audio et observations orales rattachées au dossier.</p>
-              </div>
-              <span className="rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-600">{patientRecordings.length} audio(s)</span>
-            </div>
-
-            <section className="mt-4 space-y-3 rounded-xl border border-violet-100 bg-violet-50/30 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-sm text-ink">Nouvel enregistrement</strong>
-                <span className="text-[10px] text-slate-400">Audio uniquement · maximum 30 min</span>
-              </div>
-              <p className="rounded-md bg-violet-50 px-3 py-2 text-[11px] leading-5 text-violet-800">
-                Confirmez le consentement du patient, démarrez et autorisez le microphone. Une fois arrêté, l&apos;enregistrement est sauvegardé automatiquement dans le dossier patient et ajouté aux consultations.
-              </p>
-              <label className="flex items-start gap-2 text-[11px] leading-5 text-slate-600">
-                <input type="checkbox" checked={audioConsent} disabled={audioRecording || audioUploading} onChange={(event) => setAudioConsent(event.target.checked)} className="mt-1 accent-violet-600" />
-                <span>Je confirme avoir informé le patient et obtenu son consentement explicite à l&apos;enregistrement audio.</span>
-              </label>
-              <label className="block text-xs font-semibold text-slate-600">
-                Libellé (facultatif)
-                <input maxLength={120} value={audioLabel} onChange={(event) => setAudioLabel(event.target.value)} disabled={audioRecording || audioUploading} placeholder="Ex. Anamnèse, observation post-opératoire…" className="mt-1 block w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent disabled:cursor-not-allowed disabled:bg-slate-50" />
-              </label>
-              <div className="flex flex-wrap items-center gap-2">
-                {!audioRecording ? <button type="button" disabled={!audioConsent || audioUploading} onClick={startPatientRecording} className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-                  Démarrer l&apos;enregistrement
-                </button> : <>
-                  <button type="button" onClick={() => stopPatientRecording()} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white">Arrêter · {audioMinutes}:{audioSeconds}</button>
-                  <button type="button" onClick={() => stopPatientRecording(true)} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600">Annuler</button>
-                </>}
-                {audioUploading && <span className="text-xs font-semibold text-emerald-700">Enregistrement automatique en cours…</span>}
-              </div>
-              {audioUrl && <audio className="w-full" controls src={audioUrl} />}
-              {audioRecording && <p role="status" className="text-xs font-medium text-rose-700">Enregistrement en cours. Cliquez sur « Arrêter » quand vous avez terminé.</p>}
-              {audioError && <p role="alert" className="text-xs text-rose-600">{audioError}</p>}
-            </section>
-
-            <div className="mt-4">
-              {recordingsLoading ? <p className="py-4 text-center text-sm text-slate-400">Chargement des enregistrements…</p>
-                : patientRecordings.length === 0 ? <div className="rounded-lg bg-slate-50 px-4 py-6 text-center">
-                  <Icon name="mic" size={22} className="mx-auto text-slate-300" />
-                  <p className="mt-2 text-sm font-medium text-slate-600">Aucun enregistrement audio</p>
-                  <p className="mt-1 text-xs text-slate-400">Les audio ajoutés seront conservés dans ce dossier patient.</p>
+          <div {...leftBlockDragProps("consultations")} className="cursor-grab active:cursor-grabbing">
+            <Card>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-ink">Consultations</h2>
+                  <p className="mt-1 text-xs text-slate-400">Historique, prochaine consultation, documents et enregistrements audio.</p>
                 </div>
-                  : <ul className="divide-y divide-line">
-                    {patientRecordings.map((recording) => (
-                      <li key={recording.id} className="space-y-1 py-3">
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-50 text-violet-600"><Icon name="mic" size={16} /></span>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-semibold text-ink">{recording.label || "Enregistrement audio"}</p>
-                              <p className="text-xs text-slate-400">
-                                Durée : {Math.floor(recording.durationMs / 60000)}:{Math.floor((recording.durationMs % 60000) / 1000).toString().padStart(2, "0")}
-                                {" · "}{formatFileSize(recording.sizeBytes)}
-                                {" · "}{new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : "fr-FR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(recording.createdAt))}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
-                            <a
-                              href={`/api/patients/${p.id}/recordings/${recording.id}`}
-                              download={`audio-${recording.id}.webm`}
-                              title="Télécharger l'audio"
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-ink"
-                            >
-                              <Icon name="download" size={15} />
-                            </a>
-                            <button
-                              type="button"
-                              title="Supprimer l'enregistrement"
-                              onClick={() => deletePatientRecording(recording.id)}
-                              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600"
-                            >
-                              <Icon name="trash" size={15} />
-                            </button>
-                          </div>
-                        </div>
-                        <audio className="w-full" controls preload="none" src={`/api/patients/${p.id}/recordings/${recording.id}`} />
-                      </li>
-                    ))}
-                  </ul>}
-            </div>
-          </Card>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-400" title="Glisser pour déplacer">⋮⋮</span>
+                  <button type="button" onClick={() => router.push(`/patients/${p.id}/consultations`)} className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10">
+                    Détails
+                  </button>
+                </div>
+              </div>
+            </Card>
+          </div>
 
-          <Card>
-            <div className="mb-3 flex items-start justify-between">
-              <div><h2 className="text-base font-bold text-ink">{t("patient.odontogram")}</h2><p className="text-xs text-slate-400">{t("patient.permanentDentition")}</p></div>
-              <button type="button" onClick={() => setOdontogramOpen(true)} className="text-xs font-semibold text-accent">{t("patient.viewAll")}</button>
-            </div>
-            <div className="rounded-lg border border-line bg-slate-50/60 px-3 py-4">
-              <div className="flex flex-wrap justify-center gap-1.5">{upperTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={toothStates[tooth]?.currentStatus} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} inverted />)}</div>
-              <div className="my-3 border-t border-dashed border-line" />
-              <div className="flex flex-wrap justify-center gap-1.5">{lowerTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={toothStates[tooth]?.currentStatus} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} />)}</div>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-400">
-              <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-400" />Carie</span>
-              <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-400" />Obturation</span>
-              <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />Couronne</span>
-              <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-400" />Planifié</span>
-            </div>
-          </Card>
+          <div {...leftBlockDragProps("odontogram")} className="cursor-grab active:cursor-grabbing">
+            <Card>
+              <div className="mb-3 flex items-start justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-ink">{t("patient.odontogram")}</h2>
+                  <p className="text-xs text-slate-400">{t("patient.permanentDentition")}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-400" title="Glisser pour déplacer">⋮⋮</span>
+                  <button type="button" onClick={() => setOdontogramOpen(true)} className="text-xs font-semibold text-accent">{t("patient.viewAll")}</button>
+                </div>
+              </div>
+              <div className="rounded-lg border border-line bg-slate-50/60 px-3 py-4">
+                <div className="flex flex-wrap justify-center gap-1.5">{upperTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={toothStates[tooth]?.currentStatus} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} inverted />)}</div>
+                <div className="my-3 border-t border-dashed border-line" />
+                <div className="flex flex-wrap justify-center gap-1.5">{lowerTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={toothStates[tooth]?.currentStatus} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} />)}</div>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-400">
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-400" />Carie</span>
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-400" />Obturation</span>
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />Couronne</span>
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-400" />Planifié</span>
+              </div>
+            </Card>
+          </div>
 
+          <div {...leftBlockDragProps("treatment")} className="cursor-grab active:cursor-grabbing">
           <Card className="min-h-51.25">
             <div className="flex items-start justify-between">
               <div><h2 className="text-base font-bold text-ink">Plan de traitement</h2><p className="text-xs text-slate-400">Étapes de soins actives</p></div>
@@ -1388,7 +1073,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                           <Icon name="tooth" size={15} />
                         </span>
                         <div className="min-w-0">
-                          <p className="break-words text-sm font-semibold text-ink">{item.treatment}</p>
+                          <p className="wrap-break-word text-sm font-semibold text-ink">{item.treatment}</p>
                           <p className="mt-1 text-xs text-slate-400">{item.phase}{item.teeth ? ` · Dent(s) ${item.teeth}` : ""}</p>
                         </div>
                       </div>
@@ -1404,6 +1089,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               </div>
             )}
           </Card>
+          </div>
         </div>
 
         <div className="space-y-3">
@@ -1445,7 +1131,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-190 text-left text-sm">
               <thead className="border-b border-line text-xs text-slate-400">
                 <tr>
                   <th className="px-3 py-3 font-semibold">Traitement / acte</th>
@@ -1642,6 +1328,14 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
             <div className="flex flex-wrap items-center gap-3 border-b border-line pb-4">
               <span className="text-sm text-slate-500">Patient :</span>
               <span className="rounded-lg border border-line bg-white px-3 py-2 text-sm font-medium text-ink">{p.firstName} {p.lastName} - {p.patientNumber}</span>
+              <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 text-xs">
+                <button type="button" disabled={savingDentition} onClick={() => void changePatientDentition("adult")} className={`rounded-md px-3 py-1.5 ${patientDentition === "adult" ? "bg-white font-semibold text-ink shadow-sm" : "text-slate-500 hover:text-ink"}`}>
+                  Adulte
+                </button>
+                <button type="button" disabled={savingDentition} onClick={() => void changePatientDentition("child")} className={`rounded-md px-3 py-1.5 ${patientDentition === "child" ? "bg-white font-semibold text-ink shadow-sm" : "text-slate-500 hover:text-ink"}`}>
+                  Enfant
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1 rounded-lg bg-slate-50 p-1 text-xs">
                 {([
                   ["initial", "Initiale"],
@@ -1664,13 +1358,13 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.9fr)]">
               <Card className="p-4!">
                 <div className="mb-3 flex items-start justify-between">
-                  <div><h4 className="font-bold text-ink">Odontogramme · {p.firstName} {p.lastName}</h4><p className="text-xs text-slate-400">Dentition permanente · Numérotation FDI</p></div>
+                  <div><h4 className="font-bold text-ink">Odontogramme · {p.firstName} {p.lastName}</h4><p className="text-xs text-slate-400">{patientDentition === "child" ? "Dentition temporaire · Numérotation FDI" : "Dentition permanente · Numérotation FDI"}</p></div>
                   <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-600">● FDI</span>
                 </div>
                 <div className="rounded-lg border border-line bg-slate-50/60 px-3 py-6">
-                  <div className="flex flex-wrap justify-center gap-2">{upperTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={tooth === selectedTooth ? toothStatus : displayedStatus(tooth)} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} inverted />)}</div>
+                  <div className="flex flex-wrap justify-center gap-2">{(patientDentition === "child" ? upperChildTeeth : upperTeeth).map((tooth) => <Tooth key={tooth} number={tooth} status={tooth === selectedTooth ? toothStatus : displayedStatus(tooth)} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} inverted />)}</div>
                   <div className="my-5 border-t border-dashed border-line" />
-                  <div className="flex flex-wrap justify-center gap-2">{lowerTeeth.map((tooth) => <Tooth key={tooth} number={tooth} status={tooth === selectedTooth ? toothStatus : displayedStatus(tooth)} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} />)}</div>
+                  <div className="flex flex-wrap justify-center gap-2">{(patientDentition === "child" ? lowerChildTeeth : lowerTeeth).map((tooth) => <Tooth key={tooth} number={tooth} status={tooth === selectedTooth ? toothStatus : displayedStatus(tooth)} selected={tooth === selectedTooth} onClick={() => selectTooth(tooth)} />)}</div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
                   <span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-rose-400" />Carie</span>

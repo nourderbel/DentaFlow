@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useI18n } from "@/lib/i18n";
@@ -161,6 +161,10 @@ export function OdontogramView() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [query, setQuery] = useState("");
+  const [patientListOpen, setPatientListOpen] = useState(false);
+  const [patientActiveIndex, setPatientActiveIndex] = useState(-1);
+  const patientListId = useId();
+  const patientInputRef = useRef<HTMLInputElement>(null);
   const [dentition, setDentition] = useState<Dentition>("adult");
   const [view, setView] = useState<OdontogramViewMode>("initial");
   const [toothStates, setToothStates] = useState<Record<number, ToothState>>({});
@@ -245,6 +249,31 @@ export function OdontogramView() {
     return text.includes(normalizedQuery)
       || (digitsQuery.length > 0 && patient.phone.replace(/\D/g, "").includes(digitsQuery));
   });
+
+  function selectPatient(patient: Patient) {
+    setQuery(`${patient.firstName} ${patient.lastName} · ${patient.patientNumber}`);
+    setPatientListOpen(false);
+    setPatientActiveIndex(-1);
+    void changePatient(String(patient.id));
+  }
+
+  function handlePatientKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setPatientListOpen(true);
+      setPatientActiveIndex((current) => Math.min(current + 1, filteredPatients.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setPatientActiveIndex((current) => Math.max(current - 1, 0));
+    } else if (event.key === "Enter" && patientListOpen && patientActiveIndex >= 0) {
+      event.preventDefault();
+      const patient = filteredPatients[patientActiveIndex];
+      if (patient) selectPatient(patient);
+    } else if (event.key === "Escape") {
+      setPatientListOpen(false);
+      setPatientActiveIndex(-1);
+    }
+  }
 
   function stateFor(tooth: number) {
     return toothStates[tooth] ?? initialToothState();
@@ -433,7 +462,7 @@ export function OdontogramView() {
         onClick={() => setSelectedTooth(number)}
         aria-label={`${label("Dent", "سن")} ${number} — ${t(Object.hasOwn(statusKeys, status) ? statusKeys[status] : status)}`}
         aria-pressed={selectedTooth === number}
-        className={`relative flex h-[72px] w-11 shrink-0 flex-col items-center justify-center rounded-xl border bg-white transition hover:-translate-y-0.5 hover:border-accent/60 ${selectedTooth === number ? "border-accent shadow-[0_0_0_2px_rgba(108,92,231,0.18)]" : status !== "Sain" && Object.hasOwn(statusStyles, status) ? statusStyles[status] : "border-slate-200"}`}
+        className={`relative flex h-18 w-11 shrink-0 flex-col items-center justify-center rounded-xl border bg-white transition hover:-translate-y-0.5 hover:border-accent/60 ${selectedTooth === number ? "border-accent shadow-[0_0_0_2px_rgba(108,92,231,0.18)]" : status !== "Sain" && Object.hasOwn(statusStyles, status) ? statusStyles[status] : "border-slate-200"}`}
       >
         <ToothDrawing number={number} inverted={inverted} />
         <span className="mt-0.5 text-[10px] font-medium text-slate-500">{number}</span>
@@ -521,28 +550,59 @@ export function OdontogramView() {
         <div className="grid min-w-65 flex-1 gap-2 md:max-w-md">
           <label htmlFor="odontogram-patient-search" className="text-xs font-semibold text-slate-500">{label("Patient", "المريض")}</label>
           <div className="relative">
-            <Icon name="search" size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <Icon name="search" size={15} className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
+              ref={patientInputRef}
               id="odontogram-patient-search"
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={patientListOpen}
+              aria-controls={patientListId}
+              aria-activedescendant={patientActiveIndex >= 0 ? `${patientListId}-option-${patientActiveIndex}` : undefined}
               className="search-with-icon w-full rounded-xl border border-line bg-white py-2 ps-11 pe-4 text-xs outline-none transition focus:border-accent"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setPatientListOpen(true);
+                setPatientActiveIndex(-1);
+              }}
+              onFocus={() => setPatientListOpen(true)}
+              onBlur={() => window.setTimeout(() => setPatientListOpen(false), 120)}
+              onKeyDown={handlePatientKeyDown}
               placeholder={label("Nom, téléphone ou numéro de dossier…", "الاسم أو الهاتف أو رقم الملف...")}
               autoComplete="off"
             />
+            {patientListOpen && (
+              <div
+                id={patientListId}
+                role="listbox"
+                className="absolute inset-x-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
+              >
+                {loadingPatients ? (
+                  <p className="px-3 py-2 text-xs text-slate-400">{label("Chargement des patients…", "جار تحميل المرضى...")}</p>
+                ) : filteredPatients.length === 0 ? (
+                  <p className="px-3 py-2 text-xs text-slate-400">{label("Aucun patient trouvé", "لم يتم العثور على مريض")}</p>
+                ) : filteredPatients.map((patient, index) => (
+                  <button
+                    key={patient.id}
+                    id={`${patientListId}-option-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={patientActiveIndex === index}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setPatientActiveIndex(index)}
+                    onClick={() => selectPatient(patient)}
+                    className={`flex w-full items-center rounded-lg px-3 py-2 text-start text-sm transition ${
+                      patientActiveIndex === index ? "bg-violet-50 text-violet-800" : "text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    {patient.firstName} {patient.lastName} · {patient.patientNumber} · {patient.phone}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <select
-            aria-label={label("Choisir un patient", "اختر مريضاً")}
-            className="input"
-            value={selectedPatientId}
-            onChange={(event) => changePatient(event.target.value)}
-            disabled={loadingPatients || savingDentition || filteredPatients.length === 0}
-          >
-            {loadingPatients && <option value="">{label("Chargement des patients…", "جار تحميل المرضى...")}</option>}
-            {!loadingPatients && filteredPatients.length === 0 && <option value="">{label("Aucun patient trouvé", "لم يتم العثور على مريض")}</option>}
-            {filteredPatients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName} · {patient.patientNumber} · {patient.phone}</option>)}
-          </select>
         </div>
 
         <div className="flex flex-wrap items-end gap-3">
@@ -570,6 +630,10 @@ export function OdontogramView() {
 
       {selectedPatient && (
         <div ref={printRef} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.9fr)]">
+          <div className="xl:col-span-2 flex items-center justify-between border-b border-line pb-3">
+            <p className="text-lg font-bold text-ink">DentaClinic</p>
+            <p className="text-xs text-slate-500">{label("Odontogramme · Document clinique", "مخطط الأسنان · وثيقة سريرية")}</p>
+          </div>
           <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
             <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
               <div>

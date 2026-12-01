@@ -233,7 +233,7 @@ export function QuotesView() {
     </div>
     <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[900px] text-left text-xs">
+        <table className="w-full min-w-225 text-left text-xs">
           <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-400"><tr>{["Numéro", "Date", "Patient", "Acte / traitement", "Nombre", "Montant", "Statut", "Actions"].map((head) => <th key={head} className="px-4 py-3 font-semibold">{label(head, head)}</th>)}</tr></thead>
           <tbody>{loading ? <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">{label("Chargement des devis…", "جارٍ تحميل عروض الأسعار…")}</td></tr> : quotes.map((quote) => <tr key={quote.id} className="border-t border-line transition hover:bg-slate-50/60">
             <td className="px-4 py-4 font-semibold text-accent">{quote.number}</td><td className="px-4 py-4 text-slate-500">{formatDate(quote.date, undefined, locale)}</td>
@@ -307,7 +307,7 @@ const QuotePrintDocument = forwardRef<HTMLElement, { quote: Quote; clinic: Clini
       <p className="quote-print-note">{label("Statut :", "الحالة:")} {quote.status} · {label("Les soins seront réalisés après validation de cette proposition par le patient.", "يتم تنفيذ العلاجات بعد موافقة المريض على هذا المقترح.")}</p>
 
       <DocumentSignatureFields locale={locale} includePatientApproval />
-      <p className="quote-print-footer">{label("Document de proposition de soins", "وثيقة مقترح العلاج")}</p>
+      <p className="quote-print-footer">{label("Document DentaClinic · Proposition de soins", "مستند DentaClinic · مقترح العلاج")}</p>
     </article>
   );
 });

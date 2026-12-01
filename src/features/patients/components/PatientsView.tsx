@@ -261,10 +261,10 @@ export function PatientsView() {
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+      <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">{t("patients.title")}</h1>
-          <p className="mt-1 text-sm text-slate-500">{patients.length} {t("patients.records")} · {t("patients.dataNotice")}</p>
+          <h1 className="text-3xl font-bold tracking-tight text-ink">{t("patients.title")}</h1>
+          <p className="mt-2 text-base text-slate-600">{patients.length} {t("patients.records")} · {t("patients.dataNotice")}</p>
         </div>
         {!archivedView && <div className="flex flex-wrap gap-2">
           <input ref={fileInputRef} type="file" accept=".csv,text/csv" onChange={importCsv} className="hidden" />
@@ -280,48 +280,48 @@ export function PatientsView() {
         </div>}
       </div>
 
-      <div className="mb-4 flex flex-wrap gap-2 border-b border-line">
+      <div className="mb-5 flex flex-wrap gap-2 border-b border-line">
         <button
           type="button"
           onClick={() => { setArchivedView(false); setSearch(""); setError(""); }}
-          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${!archivedView ? "border-accent text-accent" : "border-transparent text-slate-500 hover:text-ink"}`}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-semibold transition ${!archivedView ? "border-accent text-accent" : "border-transparent text-slate-600 hover:text-ink"}`}
         >
           <Icon name="patients" size={16} /> Patients actifs
         </button>
         <button
           type="button"
           onClick={() => { setArchivedView(true); setSearch(""); setError(""); }}
-          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold transition ${archivedView ? "border-accent text-accent" : "border-transparent text-slate-500 hover:text-ink"}`}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-3 text-base font-semibold transition ${archivedView ? "border-accent text-accent" : "border-transparent text-slate-600 hover:text-ink"}`}
         >
           <Icon name="file" size={16} /> Patients archivés
-          {archivedView && <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs text-accent">{patients.length}</span>}
+          {archivedView && <span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-sm font-semibold text-accent">{patients.length}</span>}
         </button>
       </div>
 
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <label className="relative block w-full max-w-md">
-          <Icon name="search" size={16} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Icon name="search" size={18} className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("patients.search")}
-            className="search-with-icon w-full rounded-xl border border-line bg-white py-2.5 ps-11 pe-4 text-sm outline-none transition focus:border-accent"
+            className="search-with-icon w-full rounded-xl border border-line bg-white py-3 ps-11 pe-4 text-base text-ink outline-none transition placeholder:text-slate-500 focus:border-accent focus:ring-4 focus:ring-accent/10"
           />
         </label>
-        <span className="text-xs text-slate-400">{patients.length} {archivedView ? "dossier(s) archivé(s)" : t("patients.records")}</span>
+        <span className="text-sm font-medium text-slate-600">{patients.length} {archivedView ? "dossier(s) archivé(s)" : t("patients.records")}</span>
       </div>
 
       {importReport && (
-        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-base text-emerald-900">
           <p className="font-semibold">{importReport.imported} patient(s) importé(s).</p>
           {importReport.rejected.length > 0 && (
-            <p className="mt-1 text-rose-700">{importReport.rejected.length} ligne(s) rejetée(s) : {importReport.rejected.slice(0, 3).join(" · ")}</p>
+            <p className="mt-1 text-rose-800">{importReport.rejected.length} ligne(s) rejetée(s) : {importReport.rejected.slice(0, 3).join(" · ")}</p>
           )}
         </div>
       )}
 
       <Card className="overflow-hidden p-0!">
-        {error && <p className="bg-rose-50 px-5 py-3 text-sm text-rose-600">{error}</p>}
+        {error && <p role="alert" className="bg-rose-50 px-5 py-3 text-base font-medium text-rose-800">{error}</p>}
         {loading ? <EmptyState title="Chargement…" /> : patients.length === 0 ? (
           <EmptyState
             title={archivedView ? "Aucun patient archivé" : "Aucun patient"}
@@ -329,23 +329,23 @@ export function PatientsView() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-245 text-left text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-400">
+            <table className="w-full min-w-245 text-left text-base">
+              <thead className="bg-slate-100 text-xs font-bold uppercase tracking-wide text-slate-700">
                 <tr>
-                  <th className="px-4 py-3">Patient</th>
-                  <th className="px-4 py-3">Numéro / CIN</th>
-                  <th className="px-4 py-3">Téléphone</th>
-                  <th className="px-4 py-3">{archivedView ? "Date d’archivage" : "Dernière visite"}</th>
-                  <th className="px-4 py-3">Antécédents médicaux</th>
-                  <th className="px-4 py-3">Solde</th>
-                  <th className="px-4 py-3">Actions</th>
+                  <th className="whitespace-nowrap px-5 py-4">Patient</th>
+                  <th className="whitespace-nowrap px-5 py-4">Numéro / CIN</th>
+                  <th className="whitespace-nowrap px-5 py-4">Téléphone</th>
+                  <th className="whitespace-nowrap px-5 py-4">{archivedView ? "Date d’archivage" : "Dernière visite"}</th>
+                  <th className="whitespace-nowrap px-5 py-4">Antécédents médicaux</th>
+                  <th className="whitespace-nowrap px-5 py-4">Solde</th>
+                  <th className="whitespace-nowrap px-5 py-4">{archivedView ? "Actions" : "Action"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {patients.map((p) => (
                   <tr
                     key={p.id}
-                    className={`group transition-colors ${archivedView ? "bg-slate-50/50" : "cursor-pointer hover:bg-slate-50 focus:bg-slate-50 focus:outline-none"}`}
+                    className={`group transition-colors ${archivedView ? "bg-slate-50/50" : "cursor-pointer hover:bg-accent/5 focus-visible:bg-accent/5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"}`}
                     onClick={() => { if (!archivedView) router.push(`/patients/${p.id}`); }}
                     onKeyDown={(event) => {
                       if (!archivedView && (event.key === "Enter" || event.key === " ")) {
@@ -356,28 +356,28 @@ export function PatientsView() {
                     tabIndex={archivedView ? undefined : 0}
                     role={archivedView ? undefined : "link"}
                   >
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent/10 text-xs font-bold text-accent">{initials(p.firstName, p.lastName)}</span>
-                        <div><p className="font-semibold text-ink">{p.firstName} {p.lastName}</p><p className="text-xs text-slate-400">{p.city ?? p.governorate ?? "—"}</p></div>
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/10 text-sm font-bold text-accent">{initials(p.firstName, p.lastName)}</span>
+                        <div><p className="font-semibold text-ink">{p.firstName} {p.lastName}</p><p className="mt-0.5 text-sm text-slate-600">{p.city ?? p.governorate ?? "—"}</p></div>
                       </div>
                     </td>
-                    <td className="px-4 py-3"><p className="font-medium text-accent">{p.patientNumber}</p><p className="text-xs text-slate-400">CIN {p.nationalId ?? "—"}</p></td>
-                    <td className="px-4 py-3">{p.phone}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-4"><p className="font-semibold text-accent">{p.patientNumber}</p><p className="mt-0.5 text-sm text-slate-600">CIN {p.nationalId ?? "—"}</p></td>
+                    <td className="whitespace-nowrap px-5 py-4 font-medium text-slate-800">{p.phone}</td>
+                    <td className="whitespace-nowrap px-5 py-4 text-slate-700">
                       {archivedView
-                        ? <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">{formatDate(p.archivedAt, undefined, locale)}</span>
+                        ? <span className="rounded-full bg-slate-100 px-2.5 py-1 text-sm font-semibold text-slate-700">{formatDate(p.archivedAt, undefined, locale)}</span>
                         : formatDate(p.lastVisit, undefined, locale)}
                     </td>
-                    <td className="px-4 py-3">{p.allergies ? <span className="rounded-full bg-rose-50 px-2 py-1 text-xs font-medium text-rose-600">• {p.allergies}</span> : <span className="text-xs text-slate-400">Aucun signalement</span>}</td>
-                    <td className={`px-4 py-3 font-semibold ${Number(p.balance) > 0 ? "text-amber-600" : "text-ink"}`}>{formatMoney(Number(p.balance))}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-5 py-4">{p.allergies ? <span className="inline-flex max-w-64 items-center rounded-full bg-rose-100 px-3 py-1 text-sm font-semibold text-rose-800">• {p.allergies}</span> : <span className="text-sm text-slate-600">Aucun signalement</span>}</td>
+                    <td className={`whitespace-nowrap px-5 py-4 font-bold ${Number(p.balance) > 0 ? "text-amber-800" : "text-ink"}`}>{formatMoney(Number(p.balance))}</td>
+                    <td className="whitespace-nowrap px-5 py-4">
                       {archivedView
-                        ? <Button className="px-2.5 py-1.5 text-xs" disabled={restoringPatientId === p.id} onClick={() => restoreArchivedPatient(p)}>
-                          <Icon name="check" size={14} /> {restoringPatientId === p.id ? "Restauration…" : "Restaurer"}
+                        ? <Button className="px-3 py-2 text-sm" disabled={restoringPatientId === p.id} onClick={() => restoreArchivedPatient(p)}>
+                          <Icon name="check" size={16} /> {restoringPatientId === p.id ? "Restauration…" : "Restaurer"}
                         </Button>
-                        : <Link href={`/patients/${p.id}`} aria-label={`Voir le dossier de ${p.firstName} ${p.lastName}`} onClick={(e) => e.stopPropagation()} className="inline-flex rounded-md p-1.5 text-slate-400 hover:bg-accent/10 hover:text-accent">
-                          <Icon name="eye" size={16} />
+                        : <Link href={`/patients/${p.id}`} aria-label={`Voir le dossier de ${p.firstName} ${p.lastName}`} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-accent transition hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                          <Icon name="eye" size={16} /> Voir le dossier
                         </Link>}
                     </td>
                   </tr>

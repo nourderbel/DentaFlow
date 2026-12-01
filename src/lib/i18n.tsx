@@ -283,7 +283,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocale] = useState<Locale>("fr");
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("dentaclinic-locale") || window.localStorage.getItem("dentaflow-locale");
+    const saved = window.localStorage.getItem("dentaclinic-locale");
     if (saved !== "fr" && saved !== "ar") return;
     const timer = window.setTimeout(() => setLocale(saved), 0);
     return () => window.clearTimeout(timer);

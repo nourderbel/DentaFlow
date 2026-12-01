@@ -68,7 +68,7 @@ export function PatientSearchField({ locale, selectedPatient, onSelect }: Props)
         {label("Rechercher un patient", "ابحث عن مريض")} <span className="text-rose-500" aria-hidden="true">*</span>
       </label>
       <div className="relative mt-1.5">
-        <Icon name="search" size={16} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        <Icon name="search" size={16} className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
           id={inputId}
           required

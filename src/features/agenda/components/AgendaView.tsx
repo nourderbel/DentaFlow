@@ -24,6 +24,7 @@ import { APPOINTMENT_STATUS_COLOR_DEFAULTS } from "../status-colors";
 import { useI18n } from "@/lib/i18n";
 import { createPatient } from "@/features/patients/api";
 import { EMPTY_PATIENT_FORM, type PatientFormValues } from "@/features/patients/types";
+import { SearchableInput } from "@/components/ui/SearchableInput";
 import { PatientCombobox } from "./PatientCombobox";
 
 const HOURS = Array.from({ length: 11 }, (_, i) => i + 8);
@@ -48,6 +49,40 @@ const STATUS_ACTIONS: AppointmentStatus[] = [
   "CANCELLED",
   "NO_SHOW",
 ];
+
+const APPOINTMENT_TYPES = [
+  "Consultation",
+  "Contrôle",
+  "Détartrage",
+  "Urgence",
+  "Extraction",
+  "Soins",
+  "Prothèse",
+  "Couronne",
+  "Bridge",
+  "Implant",
+  "Désinclusion",
+  "Root planing",
+  "Dévitalisation",
+  "Radiographie",
+  "Panoramique",
+  "Bilan",
+  "Blanchiment",
+  "Orthodontie",
+  "Pose d'appareil",
+  "Contrôle orthodontique",
+  "Chirurgie",
+  "Greffe gingivale",
+  "Comblement",
+  "Traitement parodontal",
+  "Consultation pédiatrique",
+  "Pose de facette",
+  "Inlay / Onlay",
+  "Pose d'attelle",
+  "Douleur / Infection",
+  "Reprise de rendez-vous",
+  "Autre",
+] as const;
 
 function formatDate(date: Date) {
   const year = date.getFullYear();
@@ -141,6 +176,8 @@ export default function AgendaView() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [editTarget, setEditTarget] = useState<Appointment | null>(null);
   const [detailTarget, setDetailTarget] = useState<Appointment | null>(null);
+  const [practitionerQuery, setPractitionerQuery] = useState("");
+  const [appointmentTypeQuery, setAppointmentTypeQuery] = useState("");
   const [notificationAppointmentId, setNotificationAppointmentId] = useState<number | null>(null);
   const handledNotificationAppointment = useRef(false);
   const [viewMode, setViewMode] = useState<AgendaViewMode>("week");
@@ -148,7 +185,7 @@ export default function AgendaView() {
   useEffect(() => {
     const syncStatusColors = () => {
       try {
-        const settings = JSON.parse(window.localStorage.getItem("dentaclinic-settings") ?? window.localStorage.getItem("dentaflow-settings") ?? "{}");
+        const settings = JSON.parse(window.localStorage.getItem("dentaclinic-settings") ?? "{}");
         const storedColors = settings.appointmentStatusColors;
         if (!storedColors || typeof storedColors !== "object") return;
         const nextColors = { ...APPOINTMENT_STATUS_COLOR_DEFAULTS };
@@ -176,7 +213,7 @@ export default function AgendaView() {
     date: formatDate(new Date()),
     time: "09:00",
     durationMinutes: "30",
-    type: "Consultation",
+    type: "",
     notes: "",
   });
 
@@ -411,14 +448,16 @@ export default function AgendaView() {
 
     setForm({
       patientId: "",
-      dentistId: practitioners[0] ? String(practitioners[0].id) : "",
+      dentistId: "",
       chairId: "Fauteuil 1",
       date: safeDate >= minDate ? safeDate : minDate,
       time: time || "09:00",
       durationMinutes: "30",
-      type: "Consultation",
+      type: "",
       notes: "",
     });
+    setPractitionerQuery("");
+    setAppointmentTypeQuery("");
 
     setModalOpen(true);
   }
@@ -444,6 +483,7 @@ export default function AgendaView() {
   function openEditModal(appointment: Appointment) {
     setDetailTarget(null);
     setEditTarget(appointment);
+    const selectedPractitioner = practitioners.find((practitioner) => practitioner.id === appointment.dentistId);
     setForm({
       patientId: String(appointment.patientId),
       dentistId: String(appointment.dentistId),
@@ -454,6 +494,8 @@ export default function AgendaView() {
       type: appointment.type,
       notes: appointment.notes ?? "",
     });
+    setPractitionerQuery(selectedPractitioner?.name ?? appointment.dentistName);
+    setAppointmentTypeQuery(appointment.type);
     setModalOpen(true);
   }
 
@@ -464,6 +506,14 @@ export default function AgendaView() {
       setError("");
       if (!form.patientId) {
         setError("Veuillez sélectionner un patient.");
+        return;
+      }
+      if (!form.dentistId) {
+        setError("Veuillez sélectionner un praticien dans la liste.");
+        return;
+      }
+      if (!(APPOINTMENT_TYPES as readonly string[]).includes(form.type)) {
+        setError("Veuillez sélectionner un type de rendez-vous dans la liste.");
         return;
       }
       if (editTarget) {
@@ -719,7 +769,7 @@ export default function AgendaView() {
 
             {(viewMode === "week" || viewMode === "day") && (
             <div className="overflow-x-auto">
-              <div className="min-w-[980px]">
+              <div className="min-w-245">
                 <div
                   className={`grid border-b border-[#edf1f7] bg-white ${
                     viewMode === "day"
@@ -761,7 +811,7 @@ export default function AgendaView() {
                 {HOURS.map((hour) => (
                   <div
                     key={hour}
-                    className={`grid min-h-[118px] border-b border-[#edf1f7] last:border-b-0 ${
+                    className={`grid min-h-29.5 border-b border-[#edf1f7] last:border-b-0 ${
                       viewMode === "day"
                         ? "grid-cols-[68px_minmax(0,1fr)]"
                         : "grid-cols-[68px_repeat(7,minmax(120px,1fr))]"
@@ -778,7 +828,7 @@ export default function AgendaView() {
                         <div
                           key={`${formatDate(date)}-${hour}`}
                           onClick={() => openCreateModal(date, `${String(hour).padStart(2, '0')}:00`)}
-                          className="relative min-h-[118px] border-r border-[#edf1f7] bg-white p-1.5 transition hover:bg-slate-50"
+                          className="relative min-h-29.5 border-r border-[#edf1f7] bg-white p-1.5 transition hover:bg-slate-50"
                         >
                           {items.map((appointment) => (
                             <div
@@ -1048,7 +1098,7 @@ export default function AgendaView() {
             onClick={() => setDetailTarget(null)}
           >
             <div
-              className="w-full max-w-2xl overflow-hidden rounded-[24px] bg-white shadow-[0_30px_80px_rgba(15,23,42,0.25)]"
+              className="w-full max-w-2xl overflow-hidden rounded-3xl bg-white shadow-[0_30px_80px_rgba(15,23,42,0.25)]"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-start justify-between border-b border-[#edf1f7] px-6 py-5">
@@ -1200,7 +1250,7 @@ export default function AgendaView() {
 
         {historyTarget && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4">
-            <div className="w-full max-w-lg rounded-[24px] bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
+            <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
               <div className="mb-5 flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-semibold text-slate-800">
@@ -1265,7 +1315,7 @@ export default function AgendaView() {
 
         {rescheduleTarget && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4">
-            <div className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
+            <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
               <div className="mb-5 flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-semibold text-slate-800">
@@ -1346,8 +1396,8 @@ export default function AgendaView() {
         )}
 
         {patientModalOpen && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/35 p-4">
-            <div className="w-full max-w-md rounded-[24px] bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
+          <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-950/35 p-4">
+            <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
               <div className="mb-5 flex items-start justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-semibold text-slate-800">Nouveau patient</h2>
@@ -1381,7 +1431,7 @@ export default function AgendaView() {
 
         {modalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4">
-            <div className="w-full max-w-xl rounded-[24px] bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
+            <div className="w-full max-w-xl rounded-3xl bg-white p-6 shadow-[0_30px_80px_rgba(15,23,42,0.25)]">
               <div className="mb-5 flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-semibold text-slate-800">
@@ -1425,19 +1475,20 @@ export default function AgendaView() {
                     Praticien
                   </label>
 
-                  <select
+                  <SearchableInput
                     required
-                    value={form.dentistId}
-                    onChange={(e) => setForm({ ...form, dentistId: e.target.value })}
+                    value={practitionerQuery}
+                    onChange={(value) => {
+                      setPractitionerQuery(value);
+                      const selected = practitioners.find(
+                        (practitioner) => practitioner.name.localeCompare(value, "fr", { sensitivity: "base" }) === 0,
+                      );
+                      setForm({ ...form, dentistId: selected ? String(selected.id) : "" });
+                    }}
+                    options={practitioners.map((practitioner) => practitioner.name)}
+                    placeholder="Rechercher un praticien..."
                     className="w-full rounded-xl border border-[#dfe7f2] bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#b9c9f3]"
-                  >
-                    <option value="">Sélectionner un praticien</option>
-                    {practitioners.map((practitioner) => (
-                      <option key={practitioner.id} value={practitioner.id}>
-                        {practitioner.name}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
@@ -1520,21 +1571,20 @@ export default function AgendaView() {
                     Type de rendez-vous
                   </label>
 
-                  <select
+                  <SearchableInput
                     required
-                    value={form.type}
-                    onChange={(e) => setForm({ ...form, type: e.target.value })}
+                    value={appointmentTypeQuery}
+                    onChange={(value) => {
+                      setAppointmentTypeQuery(value);
+                      setForm({
+                        ...form,
+                        type: (APPOINTMENT_TYPES as readonly string[]).includes(value) ? value : "",
+                      });
+                    }}
+                    options={[...APPOINTMENT_TYPES]}
+                    placeholder="Rechercher un type de rendez-vous..."
                     className="w-full rounded-xl border border-[#dfe7f2] bg-white px-3 py-2.5 text-sm text-slate-700 outline-none transition focus:border-[#b9c9f3]"
-                  >
-                    <option>Consultation</option>
-                    <option>Contrôle</option>
-                    <option>Détartrage</option>
-                    <option>Urgence</option>
-                    <option>Extraction</option>
-                    <option>Soins</option>
-                    <option>Prothèse</option>
-                    <option>Autre</option>
-                  </select>
+                  />
                 </div>
 
                 <div>

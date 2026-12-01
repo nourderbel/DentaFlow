@@ -56,7 +56,6 @@ export function ReportsView() {
   // Chargement des données réelles
   useEffect(() => {
     let active = true;
-    setLoading(true);
 
     const [year, month] = selectedMonth.split("-").map(Number);
     const lastDay = new Date(year, month, 0).getDate();
@@ -102,7 +101,7 @@ export function ReportsView() {
           );
         } else {
           try {
-            const saved = window.localStorage.getItem("dentaclinic-treasury-operations") ?? window.localStorage.getItem("dentaflow-treasury-operations");
+            const saved = window.localStorage.getItem("dentaclinic-treasury-operations");
             if (saved) setOperations(JSON.parse(saved) as TreasuryOperation[]);
           } catch {
             // garde fallbackOperations
@@ -242,7 +241,10 @@ export function ReportsView() {
             <Icon name="calendar" size={14} className="text-accent" />
             <select
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                setLoading(true);
+                setSelectedMonth(e.target.value);
+              }}
               className="bg-transparent font-semibold text-ink outline-none cursor-pointer"
             >
               {availableMonths.map((m) => (
@@ -310,7 +312,7 @@ export function ReportsView() {
             {dailyStats.map((item) => (
               <div
                 key={item.day}
-                className="flex flex-1 min-w-[8px] items-end justify-center gap-0.5 group relative"
+                className="flex flex-1 min-w-2 items-end justify-center gap-0.5 group relative"
                 title={`${item.day} ${currentMonthLabel} : +${formatMoney(item.receipts)} / -${formatMoney(item.expenses)}`}
               >
                 <span
@@ -434,7 +436,7 @@ export function ReportsView() {
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-blue-500 to-emerald-400 transition-all duration-500"
+                        className="h-full rounded-full bg-linear-to-r from-blue-500 to-emerald-400 transition-all duration-500"
                         style={{ width: `${percentage}%` }}
                       />
                     </div>

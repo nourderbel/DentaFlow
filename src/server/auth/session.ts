@@ -2,7 +2,6 @@ import jwt from "jsonwebtoken";
 import { cookies } from "next/headers";
 
 export const SESSION_COOKIE = "dentaclinic_session";
-export const LEGACY_SESSION_COOKIE = "dentaflow_session";
 export const SESSION_SECONDS = 8 * 60 * 60; // 8 heures
 
 export type SessionClaims = { userId: number; tenantId: number; role: string };
@@ -32,6 +31,6 @@ export function verifySessionToken(token: string): SessionClaims | null {
 /** Lit le cookie de la requête en cours. À utiliser dans les routes API et les pages serveur. */
 export async function getSession(): Promise<SessionClaims | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE)?.value ?? cookieStore.get(LEGACY_SESSION_COOKIE)?.value;
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
   return token ? verifySessionToken(token) : null;
 }

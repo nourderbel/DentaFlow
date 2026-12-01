@@ -134,7 +134,7 @@ export function HomeView({ userName }: { userName: string }) {
 
   return (
     <div className="space-y-5">
-      <section className="relative overflow-hidden rounded-2xl border border-accent/15 bg-gradient-to-br from-white via-violet-50/70 to-sky-50/70 p-5 shadow-sm md:p-7">
+      <section className="relative overflow-hidden rounded-2xl border border-accent/15 bg-linear-to-br from-white via-violet-50/70 to-sky-50/70 p-5 shadow-sm md:p-7">
         <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-accent/10 blur-3xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-5">
           <div>

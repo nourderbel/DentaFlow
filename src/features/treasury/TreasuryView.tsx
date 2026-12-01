@@ -122,7 +122,7 @@ export function TreasuryView() {
         <Button onClick={() => window.print()}><Icon name="print" size={14} /> {label("Imprimer le journal", "طباعة السجل")}</Button>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[950px] text-left text-xs">
+        <table className="w-full min-w-237.5 text-left text-xs">
           <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-400"><tr>
             {["Référence", "Date", "Patient / bénéficiaire", "Mode", "Document lié", "Motif", "Montant", "Reçu"].map((head) => <th key={head} className="px-4 py-3 font-semibold">{label(head, head)}</th>)}
           </tr></thead>
@@ -152,7 +152,7 @@ export function TreasuryView() {
         <p className="mt-1 text-xs text-slate-500">{label("Créances calculées à partir des factures impayées ou partiellement payées.", "الديون محسوبة من الفواتير غير المدفوعة أو المدفوعة جزئيًا.")}</p>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-xs">
+        <table className="w-full min-w-140 text-left text-xs">
           <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500"><tr>
             {[label("N° patient", "رقم المريض"), label("Patient", "المريض"), label("Factures ouvertes", "الفواتير المفتوحة"), label("Solde à payer", "الرصيد المستحق")].map((head) => <th key={head} className="px-4 py-3 font-semibold">{head}</th>)}
           </tr></thead>

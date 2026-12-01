@@ -13,7 +13,7 @@ function parseId(value: string) {
   return id;
 }
 
-export const GET = withAuth<Params>(async (_request, session, { id: rawPatientId, recordingId: rawRecordingId }) => {
+export const GET = withAuth<Params>(async (request, session, { id: rawPatientId, recordingId: rawRecordingId }) => {
   const patientId = parseId(rawPatientId);
   const recordingId = parseId(rawRecordingId);
   await ensurePatientRecordingsTable();
@@ -29,14 +29,33 @@ export const GET = withAuth<Params>(async (_request, session, { id: rawPatientId
   if (!recording) throw new HttpError(404, "Enregistrement introuvable.");
 
   const contents = await readMedicalDocument(recording.storageKey);
+  const range = request.headers.get("range");
+  const headers: Record<string, string> = {
+    "Content-Type": recording.mimeType,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+    if (match) {
+      const first = match[1] ? Number(match[1]) : 0;
+      const last = match[2] ? Number(match[2]) : recording.sizeBytes - 1;
+      if (Number.isSafeInteger(first) && Number.isSafeInteger(last) && first >= 0 && first <= last && first < recording.sizeBytes) {
+        const end = Math.min(last, recording.sizeBytes - 1);
+        headers["Content-Range"] = `bytes ${first}-${end}/${recording.sizeBytes}`;
+        headers["Content-Length"] = String(end - first + 1);
+        headers["Content-Disposition"] = 'inline; filename="patient-audio"';
+        return new NextResponse(contents.subarray(first, end + 1), { status: 206, headers });
+      }
+    }
+  }
+
+  headers["Content-Length"] = String(recording.sizeBytes);
+  headers["Content-Disposition"] = 'inline; filename="patient-audio"';
   return new NextResponse(new Uint8Array(contents), {
-    headers: {
-      "Content-Type": recording.mimeType,
-      "Content-Length": String(recording.sizeBytes),
-      "Content-Disposition": 'inline; filename="patient-audio"',
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
+    headers,
   });
 });
 

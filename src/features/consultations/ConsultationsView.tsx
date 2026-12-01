@@ -125,7 +125,7 @@ export function ConsultationsView() {
               <p className="mt-1 text-xs text-slate-400">{label(`${filtered.length} consultation(s) enregistrée(s)`, `${filtered.length} استشارة مسجلة`)}</p>
             </div>
             <label className="relative block">
-              <Icon name="search" size={15} className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <Icon name="search" size={15} className="pointer-events-none absolute inset-s-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input value={search} onChange={(event) => setSearch(event.target.value)} className="search-with-icon w-56 rounded-xl border border-line py-2 ps-11 pe-3 text-xs outline-none transition focus:border-accent" placeholder={label("Patient, dossier, téléphone…", "المريض أو الملف أو الهاتف…")} />
             </label>
           </div>
@@ -192,7 +192,7 @@ function ConsultationCard({ item, locale, date, label, patientHref, onRecordingU
       </div>
       <div className="mt-3 flex gap-4 text-xs font-semibold text-accent">
         <Link href={patientHref} className="inline-flex items-center gap-1 hover:underline"><Icon name="eye" size={13} /> {label("Ouvrir la fiche", "فتح الملف")}</Link>
-        <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 hover:underline"><Icon name="print" size={13} /> {label("Imprimer", "طباعة")}</button>
+        
       </div>
       {item.source === "clinical" && <RecordingControls item={item} locale={locale} label={label} onUploaded={onRecordingUploaded} />}
     </div>

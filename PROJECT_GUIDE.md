@@ -48,7 +48,7 @@ Les versions exactes et les commandes sont définies dans `package.json` et
 
 Prérequis : Node.js/npm compatibles avec Next.js et une base MariaDB joignable.
 
-Depuis la racine du projet (`C:\dentalflow\dentaflow` sous Windows) :
+Depuis la racine du projet (`C:\dentaclinic\dentaclinic` sous Windows) :
 
 ```powershell
 npm.cmd install
@@ -293,7 +293,7 @@ une dépendance SQL.
 
 ### Session
 
-- Le cookie de session est `dentaclinic_session` (avec compatibilité de transition `dentaflow_session`).
+- Le cookie de session est `dentaclinic_session`.
 - Le JWT contient `userId`, `tenantId` et `role`, expire après 8 heures et est
   marqué `httpOnly`, `SameSite=Lax`, `Secure` en production.
 - `JWT_SECRET` doit contenir au moins 32 caractères.

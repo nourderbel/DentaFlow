@@ -18,10 +18,11 @@ type Props = {
 
 export function ClinicDocumentHeader({ clinic, title, subtitle, number, date, dateLabel = "Date" }: Props) {
   const address = [clinic.address, clinic.city, clinic.governorate].filter(Boolean).join(" · ");
+  const clinicName = /dentaflow|dentalflow/i.test(clinic.name) ? "DentaClinic" : clinic.name;
   return (
     <header className="clinic-document-header">
       <div className="clinic-document-identity">
-        <p className="clinic-document-name">{clinic.name}</p>
+        <p className="clinic-document-name">{clinicName || "DentaClinic"}</p>
         <p className="clinic-document-subtitle">{subtitle}</p>
         {(address || clinic.phone || clinic.email) && (
           <div className="clinic-document-contact">

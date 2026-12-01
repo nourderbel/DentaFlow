@@ -13,9 +13,10 @@ type Props = {
   placeholder?: string;
   required?: boolean;
   className?: string;
+  allowCustom?: boolean;
 };
 
-export function SearchableInput({ value, onChange, options, groups, placeholder, required, className = "" }: Props) {
+export function SearchableInput({ value, onChange, options, groups, placeholder, required, className = "", allowCustom = true }: Props) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -118,7 +119,9 @@ export function SearchableInput({ value, onChange, options, groups, placeholder,
             return renderOption(option, index, option);
           })}
           {visibleOptions.length === 0 && (
-            <p className="px-3 py-2 text-sm text-slate-400">Aucun résultat. Vous pouvez conserver votre saisie comme acte personnalisé.</p>
+            <p className="px-3 py-2 text-sm text-slate-400">
+              {allowCustom ? "Aucun résultat. Vous pouvez conserver votre saisie comme valeur personnalisée." : "Aucune catégorie correspondante."}
+            </p>
           )}
         </div>
       )}

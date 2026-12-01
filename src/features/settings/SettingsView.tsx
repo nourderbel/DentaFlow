@@ -42,7 +42,6 @@ const initialSettings: Settings = {
 };
 
 const storageKey = "dentaclinic-settings";
-const legacyStorageKey = "dentaflow-settings";
 
 export function SettingsView({
   canEdit = true,
@@ -58,7 +57,7 @@ export function SettingsView({
   const [settings, setSettings] = useState<Settings>(() => {
     if (typeof window === "undefined") return initialSettings;
     try {
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? window.localStorage.getItem(legacyStorageKey) ?? "{}");
+      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}");
       return {
         ...initialSettings,
         ...stored,
@@ -253,7 +252,7 @@ function NumberingSection({ settings, update, label }: { settings: Settings; upd
   ];
   return <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
     <SectionTitle title={label("Numérotation des documents", "ترقيم المستندات")} subtitle={label("Les préfixes servent de modèles pour les nouveaux enregistrements créés dans le cabinet.", "تستخدم البادئات كنماذج للسجلات الجديدة في العيادة.")} />
-    <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">{fields.map((field) => <label key={field.key} className="block text-xs font-semibold text-slate-500">{label(field.label, field.arabic)}<div className="mt-1 flex items-center gap-3"><input value={String(settings[field.key])} onChange={(event) => update(field.key, event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} className="input max-w-[150px]" maxLength={12} /><span className="text-[10px] font-normal text-slate-400">{label(`Ex. ${field.example}`, `مثال: ${field.example}`)}</span></div></label>)}</div>
+    <div className="grid gap-x-5 gap-y-4 md:grid-cols-2">{fields.map((field) => <label key={field.key} className="block text-xs font-semibold text-slate-500">{label(field.label, field.arabic)}<div className="mt-1 flex items-center gap-3"><input value={String(settings[field.key])} onChange={(event) => update(field.key, event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ""))} className="input max-w-37.5" maxLength={12} /><span className="text-[10px] font-normal text-slate-400">{label(`Ex. ${field.example}`, `مثال: ${field.example}`)}</span></div></label>)}</div>
     <p className="mt-5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-xs text-slate-500"><Icon name="info" size={14} className="mr-2 inline" />{label("Les séquences sont attribuées côté serveur dans une base connectée pour éviter les doublons multi-utilisateurs.", "يتم إنشاء التسلسلات على الخادم في قاعدة بيانات متصلة لتجنب التكرار بين المستخدمين.")}</p>
   </section>;
 }
@@ -269,7 +268,7 @@ function SecuritySection({ settings, update, label, team, canManageTeam }: { set
   return <div className="space-y-4">
     <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
       <SectionTitle title={label("Accès et confidentialité", "الوصول والخصوصية")} subtitle={label("Les réglages ci-dessous sont des paramètres de référence. L’application connectée doit appliquer les contrôles au niveau de l’API.", "الإعدادات التالية مرجعية، ويجب على التطبيق المتصل تطبيق ضوابط الحماية على مستوى API.")} />
-      <div className="divide-y divide-line">{controls.map((control) => <div key={control.key} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"><div><p className="text-xs font-semibold text-ink">{label(control.title, control.arabic)}</p><p className="mt-1 text-[10px] text-slate-400">{label(control.description, control.descriptionArabic)}</p></div><button type="button" role="switch" aria-checked={settings[control.key]} aria-label={label(control.title, control.arabic)} onClick={() => update(control.key, !settings[control.key])} className={`relative h-5 w-9 shrink-0 rounded-full transition ${settings[control.key] ? "bg-accent" : "bg-slate-200"}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition ${settings[control.key] ? "left-[18px]" : "left-0.5"}`} /></button></div>)}</div>
+      <div className="divide-y divide-line">{controls.map((control) => <div key={control.key} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"><div><p className="text-xs font-semibold text-ink">{label(control.title, control.arabic)}</p><p className="mt-1 text-[10px] text-slate-400">{label(control.description, control.descriptionArabic)}</p></div><button type="button" role="switch" aria-checked={settings[control.key]} aria-label={label(control.title, control.arabic)} onClick={() => update(control.key, !settings[control.key])} className={`relative h-5 w-9 shrink-0 rounded-full transition ${settings[control.key] ? "bg-accent" : "bg-slate-200"}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition ${settings[control.key] ? "left-4.5" : "left-0.5"}`} /></button></div>)}</div>
     </section>
     <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
       <SectionTitle title={label("Permissions cliniques", "الصلاحيات السريرية")} subtitle={label("Les données de santé doivent être visibles uniquement par les utilisateurs autorisés.", "يجب أن تكون البيانات الصحية مرئية للمستخدمين المصرح لهم فقط.")} />
@@ -318,7 +317,7 @@ function ExportsSection({ label, counts, records, database }: { label: (fr: stri
   const [datasetRecords, setDatasetRecords] = useState(records);
 
   function exportCsv(dataset: ExportDataset) {
-    const stored = window.localStorage.getItem(dataset.storageKey) ?? window.localStorage.getItem(dataset.storageKey.replace("dentaclinic", "dentaflow"));
+    const stored = window.localStorage.getItem(dataset.storageKey);
     let value: unknown = [];
     try { value = datasetRecords[dataset.id] ?? (stored ? JSON.parse(stored) : []); } catch { value = [{ value: stored ?? "" }]; }
     const rows = Array.isArray(value) ? value : [value];

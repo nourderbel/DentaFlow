@@ -39,7 +39,12 @@ async function ensureConsultationsTable() {
   `);
 }
 
-export const GET = withAuth(async (_request, session) => {
+export const GET = withAuth(async (request, session) => {
+  const patientIdValue = new URL(request.url).searchParams.get("patientId");
+  const patientId = patientIdValue ? Number(patientIdValue) : null;
+  if (patientId !== null && (!Number.isSafeInteger(patientId) || patientId < 1)) {
+    throw new HttpError(400, "Identifiant de patient invalide.");
+  }
   await ensureConsultationsTable();
   await ensureConsultationRecordingsTable();
   const [appointmentRows, consultationRows] = await Promise.all([
@@ -66,11 +71,12 @@ export const GET = withAuth(async (_request, session) => {
        INNER JOIN patients p ON p.id = a.patient_id AND p.tenant_id = a.tenant_id
        LEFT JOIN users u ON u.id = a.dentist_id AND u.tenant_id = a.tenant_id
       WHERE a.tenant_id = ?
+        AND (? IS NULL OR a.patient_id = ?)
         AND a.deleted_at IS NULL
         AND a.status NOT IN ('CANCELLED', 'NO_SHOW')
       ORDER BY a.appointment_date DESC, a.start_time DESC
       LIMIT 500`,
-    [session.tenantId],
+    [session.tenantId, patientId, patientId],
     ),
     getPool().query(
       `SELECT c.id,
@@ -95,9 +101,10 @@ export const GET = withAuth(async (_request, session) => {
          INNER JOIN patients p ON p.id = c.patient_id AND p.tenant_id = c.tenant_id
          LEFT JOIN users u ON u.id = c.created_by AND u.tenant_id = c.tenant_id
         WHERE c.tenant_id = ?
+          AND (? IS NULL OR c.patient_id = ?)
         ORDER BY c.consultation_date DESC, c.id DESC
         LIMIT 500`,
-      [session.tenantId],
+      [session.tenantId, patientId, patientId],
     ),
   ]);
   const recordings = consultationRows.length
@@ -133,9 +140,9 @@ export const GET = withAuth(async (_request, session) => {
        COUNT(CASE WHEN appointment_date >= CURRENT_DATE() THEN 1 END) AS upcoming,
        COUNT(CASE WHEN appointment_date < CURRENT_DATE() THEN 1 END) AS completed
        FROM appointments
-      WHERE tenant_id = ? AND deleted_at IS NULL
+       WHERE tenant_id = ? AND (? IS NULL OR patient_id = ?) AND deleted_at IS NULL
         AND status NOT IN ('CANCELLED', 'NO_SHOW')`,
-    [session.tenantId],
+    [session.tenantId, patientId, patientId],
   );
 
   return NextResponse.json({

@@ -35,7 +35,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center p-4">
       <form onSubmit={onSubmit} className="w-full max-w-sm rounded-xl border border-line bg-white p-8 shadow-sm">
         <h1 className="text-2xl font-bold text-ink">
-          Denta<span className="text-accent">Flow</span>
+          Denta<span className="text-accent">Clinic</span>
         </h1>
         <p className="mb-6 mt-1 text-sm text-slate-500">{t("auth.subtitle")}</p>
 

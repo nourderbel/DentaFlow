@@ -5,11 +5,38 @@ import { audit } from "@/server/audit";
 import { removeMedicalDocument, writeMedicalDocument } from "@/server/modules/patients/medical-documents";
 
 type Params = { id: string };
-type DocumentCategory = "Analyse" | "Scanner / imagerie" | "Autre";
-
 const MAX_FILE_SIZE = 15 * 1024 * 1024;
-const categories = new Set<DocumentCategory>(["Analyse", "Scanner / imagerie", "Autre"]);
 const allowedExtensions = new Set(["pdf", "png", "jpg", "jpeg", "webp", "dcm"]);
+
+async function ensureDocumentCategoriesTable(tenantId: number) {
+  const pool = getPool();
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS patient_document_categories (
+      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      tenant_id BIGINT UNSIGNED NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      sort_order INT NOT NULL DEFAULT 0,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY tenant_document_category_name (tenant_id, name),
+      INDEX tenant_document_category_lookup (tenant_id, is_active, sort_order)
+    ) ENGINE=InnoDB
+  `);
+  const defaults = [
+    "Analyse", "Scanner / imagerie", "Radiographie", "Panoramique", "Cone Beam",
+    "Photographie clinique", "Ordonnance", "Compte rendu", "Certificat médical",
+    "Consentement éclairé", "Document laboratoire", "Document dentaire",
+    "Facture / paiement",
+  ];
+  for (const [index, name] of defaults.entries()) {
+    await pool.query(
+      `INSERT INTO patient_document_categories (tenant_id, name, is_active, sort_order)
+       VALUES (?, ?, 1, ?)
+       ON DUPLICATE KEY UPDATE is_active = 1`,
+      [tenantId, name, index],
+    );
+  }
+}
 
 function parsePatientId(value: string) {
   const id = Number(value);
@@ -66,6 +93,7 @@ export const POST = withAuth<Params>(
   async (request, session, { id }) => {
     const patientId = parsePatientId(id);
     await ensurePatientExists(session.tenantId, patientId);
+    await ensureDocumentCategoriesTable(session.tenantId);
 
     let formData: FormData;
     try {
@@ -76,9 +104,16 @@ export const POST = withAuth<Params>(
     const file = formData.get("file");
     const categoryValue = formData.get("category");
     if (!(file instanceof File)) throw new HttpError(400, "Sélectionnez un fichier à ajouter.");
-    if (typeof categoryValue !== "string" || !categories.has(categoryValue as DocumentCategory)) {
+    if (typeof categoryValue !== "string" || !categoryValue.trim()) {
       throw new HttpError(400, "Catégorie de document invalide.");
     }
+    const categoryRows = await getPool().query(
+      `SELECT id FROM patient_document_categories
+       WHERE tenant_id = ? AND name = ? AND is_active = 1 LIMIT 1`,
+      [session.tenantId, categoryValue.trim()],
+    );
+    if (!categoryRows.length) throw new HttpError(400, "Catégorie de document introuvable.");
+    const categoryName = categoryValue.trim();
     if (file.size === 0 || file.size > MAX_FILE_SIZE) {
       throw new HttpError(400, "Le fichier doit peser entre 1 octet et 15 Mo.");
     }
@@ -101,11 +136,11 @@ export const POST = withAuth<Params>(
           `INSERT INTO patient_documents
             (tenant_id, patient_id, document_type, filename, storage_key, mime_type, size_bytes, uploaded_by)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [session.tenantId, patientId, categoryValue, fileName, storageKey, mimeType, bytes.length, session.userId],
+          [session.tenantId, patientId, categoryName, fileName, storageKey, mimeType, bytes.length, session.userId],
         );
         await audit(connection, session.tenantId, session.userId, "CREATE", "patient_document", result.insertId, {
           patient_id: patientId,
-          category: categoryValue,
+          category: categoryName,
           file_name: fileName,
           file_size: bytes.length,
         });
@@ -113,7 +148,7 @@ export const POST = withAuth<Params>(
       });
 
       return NextResponse.json({
-        data: { id: inserted, category: categoryValue, fileName, mimeType, fileSize: bytes.length, uploadedAt: new Date().toISOString() },
+        data: { id: inserted, category: categoryName, fileName, mimeType, fileSize: bytes.length, uploadedAt: new Date().toISOString() },
       }, { status: 201, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       await removeMedicalDocument(storageKey);

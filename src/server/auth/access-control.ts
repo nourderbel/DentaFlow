@@ -143,10 +143,6 @@ export async function canAccess(session: SessionClaims, permission: { module: Ac
 export async function getViewableModules(session: SessionClaims) {
   await ensureAccessTables();
   const pool = getPool();
-  const users = await pool.query(
-    `SELECT role FROM users WHERE id = ? AND tenant_id = ? AND is_active = 1 AND deleted_at IS NULL LIMIT 1`,
-    [session.userId, session.tenantId],
-  );
   const [overrides, groups, grants] = await Promise.all([
     pool.query(
       `SELECT module_key AS module, action_key AS action, allowed

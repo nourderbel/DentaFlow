@@ -52,7 +52,7 @@ export function Sidebar({ open, onClose, roleCode }: { open: boolean; onClose: (
         <nav className="flex-1 space-y-5 overflow-y-auto">
           {NAV_GROUPS.map((group) => (
             <div key={group.title}>
-              <p className="mb-1 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400">{t(`nav.${group.title}`)}</p>
+              <p className="mb-1 px-3 text-xs font-bold uppercase tracking-wider text-slate-600">{t(`nav.${group.title}`)}</p>
               {group.items.filter((item) => {
                 return viewableModules === null || viewableModules.includes(accessModule(item.href));
               }).map((item) => (
@@ -60,7 +60,7 @@ export function Sidebar({ open, onClose, roleCode }: { open: boolean; onClose: (
                   key={item.href}
                   href={item.href}
                   onClick={onClose}
-                  className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
                     isActive(item.href) ? "bg-accent/10 text-accent" : "text-slate-500 hover:bg-slate-50 hover:text-ink"
                   }`}
                 >

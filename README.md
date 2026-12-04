@@ -13,6 +13,46 @@ React, TypeScript et MariaDB.
 Sous Windows PowerShell, les commandes npm peuvent être lancées avec
 `npm.cmd`.
 
+## Portail super-admin
+
+Le portail d’administration de la plateforme est séparé des comptes de cabinet
+et se trouve sur `/platform/login`. Il permet de gérer les cabinets, les
+abonnements, les formules, les demandes de support, les paramètres généraux et
+les rapports d’incidents/sauvegardes. Il ne donne aucun accès aux dossiers
+patients. Les rapports d’infrastructure sont des événements enregistrés par un
+opérateur ; ils ne déclenchent pas de sauvegardes et ne surveillent pas
+automatiquement l’hébergeur.
+
+Lors de la création d’un cabinet, le formulaire demande son gouvernorat (parmi
+les 24 de Tunisie), son adresse et son téléphone. L’e-mail saisi pour le compte
+du médecin principal est également enregistré comme e-mail du cabinet. Le pays
+initialise ses préférences locales (devise, format de date et masque
+téléphonique). Les coordonnées et préférences modifiées ensuite dans
+« Paramètres » sont enregistrées par cabinet dans la base de données ; elles ne
+sont pas partagées entre cabinets via le stockage du navigateur.
+
+Le compte d’authentification est conservé dans `platform_admins`. Le script de
+création ajoute aussi une ligne `SUPER_ADMIN` dans `users` avec `tenant_id`
+NULL pour le registre global ; ce rôle n’est pas autorisé dans les API des
+cabinets.
+
+Créer le premier compte super-admin depuis un environnement serveur de confiance :
+
+```powershell
+node --env-file=.env.local scripts\create-platform-admin.mjs
+```
+
+Le mot de passe initial doit comporter au moins 12 caractères. Ne créez pas ce
+compte dans un navigateur public et protégez l’accès à l’environnement qui
+contient `DATABASE_URL` et `JWT_SECRET`.
+
+Pour réactiver un compte super-admin existant et réinitialiser son mot de passe,
+lancer la même commande avec `--reset-password` :
+
+```powershell
+node --env-file=.env.local scripts\create-platform-admin.mjs --reset-password
+```
+
 ## Documentation développeur
 
 Consulter le [guide développeur](./PROJECT_GUIDE.md) pour l'architecture, les

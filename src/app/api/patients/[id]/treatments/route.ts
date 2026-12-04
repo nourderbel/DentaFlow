@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { withAuth, HttpError, WRITE_ROLES } from "@/server/http";
 import { getPool } from "@/server/db";
+import { resolveDentalActs } from "@/server/modules/treatments/dental-act-catalog";
+import * as appointmentService from "@/server/modules/appointments/appointments.service";
 
 const treatmentSchema = z.object({
   phase: z.string().trim().min(1).max(80),
@@ -57,13 +59,20 @@ export const POST = withAuth<Params>(
   async (request, session, { id }) => {
     const parsed = treatmentSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Traitement invalide.");
+    const [treatment] = await resolveDentalActs(session.tenantId, [parsed.data.treatment]);
+    if (!treatment) throw new HttpError(400, "Choisissez un acte parmi les valeurs prédéfinies.");
+    const practitioners = await appointmentService.listPractitioners(session) as Array<{ name: string }>;
+    const practitioner = practitioners.find((item) =>
+      item.name.trim().toLocaleLowerCase("fr") === parsed.data.dentist.trim().toLocaleLowerCase("fr"),
+    );
+    if (!practitioner) throw new HttpError(400, "Choisissez un praticien parmi les praticiens du cabinet.");
     await ensureTable();
     await getPool().query(
       `INSERT INTO patient_treatments
         (tenant_id, patient_id, phase, treatment, teeth, amount, status, dentist, planned_date, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [session.tenantId, patientId(id), parsed.data.phase, parsed.data.treatment, parsed.data.teeth || null,
-        parsed.data.amount, parsed.data.status, parsed.data.dentist, parsed.data.plannedDate, session.userId],
+      [session.tenantId, patientId(id), parsed.data.phase, treatment, parsed.data.teeth || null,
+        parsed.data.amount, parsed.data.status, practitioner.name, parsed.data.plannedDate, session.userId],
     );
     return NextResponse.json({ ok: true }, { status: 201 });
   },

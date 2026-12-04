@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import type { AppointmentStatus } from "@/features/agenda/types";
 import { APPOINTMENT_STATUS_COLOR_DEFAULTS, APPOINTMENT_STATUS_LABELS } from "@/features/agenda/status-colors";
+import { getClinicLocaleDefaults } from "@/lib/clinic-locale";
 
 type Tab = "cabinet" | "appearance" | "numbering" | "security" | "exports";
 type Settings = {
@@ -21,7 +22,7 @@ type Settings = {
 };
 
 type SettingsData = {
-  user: { id: number; name: string; email: string; role: string } | null;
+  user: { id: number; tenantId: number; name: string; email: string; role: string } | null;
   team: Array<{ id: number; name: string; email: string; role: string; isActive: boolean; lastLoginAt: string | null }>;
   counts: Record<string, number>;
   records: Record<string, unknown[]>;
@@ -54,22 +55,27 @@ export function SettingsView({
 }) {
   const { locale, setLocale } = useI18n();
   const [activeTab, setActiveTab] = useState<Tab>("cabinet");
-  const [settings, setSettings] = useState<Settings>(() => {
-    if (typeof window === "undefined") return initialSettings;
-    try {
-      const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}");
-      return {
-        ...initialSettings,
-        ...stored,
-        appointmentStatusColors: { ...APPOINTMENT_STATUS_COLOR_DEFAULTS, ...stored.appointmentStatusColors },
-      };
-    } catch { return initialSettings; }
-  });
+  const [settings, setSettings] = useState<Settings>(initialSettings);
+  const [tenantId, setTenantId] = useState<number | null>(null);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [data, setData] = useState<SettingsData>({ user: null, team: [], counts: {}, records: {}, database: { status: "loading" }, error: "" });
   const label = (fr: string, ar: string) => locale === "ar" ? ar : fr;
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
-    if (canEdit) setSettings((current) => ({ ...current, [key]: value }));
+    if (!canEdit) return;
+    if (key === "country") {
+      const country = String(value);
+      setSettings((current) => ({
+        ...current,
+        ...getClinicLocaleDefaults(country),
+        country,
+        taxProfile: current.taxProfile,
+      }));
+      return;
+    }
+    setSettings((current) => ({ ...current, [key]: value }));
   };
 
   useEffect(() => {
@@ -82,8 +88,10 @@ export function SettingsView({
     document.documentElement.style.setProperty("--color-error", settings.errorColor);
     document.documentElement.style.setProperty("--color-background", settings.backgroundColor);
     document.documentElement.classList.toggle("motion-reduce", !settings.animations);
-    if (settings.autoSave) window.localStorage.setItem(storageKey, JSON.stringify(settings));
-  }, [settings]);
+    if (settingsReady && tenantId && settings.autoSave) {
+      window.localStorage.setItem(`${storageKey}:${tenantId}`, JSON.stringify(settings));
+    }
+  }, [settings, settingsReady, tenantId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +99,7 @@ export function SettingsView({
       try {
         const urls = [
           "/api/auth/me",
+          "/api/clinic-profile",
           ...(canViewTeam ? ["/api/team"] : []),
           "/api/patients?q=",
           "/api/appointments?from=2020-01-01&to=2100-12-31",
@@ -106,12 +115,24 @@ export function SettingsView({
         if (cancelled) return;
         let payloadIndex = 0;
         const me = payloads[payloadIndex++];
+        const clinicProfile = payloads[payloadIndex++];
         const team = canViewTeam ? payloads[payloadIndex++] : null;
         const patients = payloads[payloadIndex++];
         const appointments = payloads[payloadIndex++];
         const consultations = payloads[payloadIndex++];
         const treatments = payloads[payloadIndex++];
         const health = payloads[payloadIndex++];
+        const currentTenantId = Number(me?.user?.tenantId);
+        if (!Number.isSafeInteger(currentTenantId) || currentTenantId < 1 || !clinicProfile?.data) {
+          throw new Error("Impossible de charger la configuration de ce cabinet.");
+        }
+        let storedSettings: Partial<Settings> = {};
+        try {
+          const stored = JSON.parse(window.localStorage.getItem(`${storageKey}:${currentTenantId}`) ?? "{}");
+          if (stored && typeof stored === "object" && !Array.isArray(stored)) storedSettings = stored as Partial<Settings>;
+        } catch {
+          storedSettings = {};
+        }
         const localCounts: Record<string, number> = {};
         for (const dataset of exportDatasets) {
           const stored = window.localStorage.getItem(dataset.storageKey);
@@ -123,6 +144,8 @@ export function SettingsView({
             localCounts[dataset.id] = 1;
           }
         }
+        const profile = clinicProfile.data;
+        setTenantId(currentTenantId);
         setData({
           user: me?.user ?? null,
           team: team?.data ?? [],
@@ -144,10 +167,26 @@ export function SettingsView({
           database: { status: health?.database ?? "unavailable", version: health?.version },
           error: "",
         });
-        setSettings((current) => ({
-          ...current,
-          email: current.email || me?.user?.email || "",
-        }));
+        setSettings({
+          ...initialSettings,
+          ...storedSettings,
+          appointmentStatusColors: {
+            ...APPOINTMENT_STATUS_COLOR_DEFAULTS,
+            ...storedSettings.appointmentStatusColors,
+          },
+          commercialName: profile.name ?? "",
+          country: profile.country ?? "",
+          address: profile.address ?? "",
+          phone: profile.phone ?? "",
+          email: profile.email ?? "",
+          governorate: profile.governorate ?? "",
+          currency: profile.currency ?? "",
+          dateFormat: profile.dateFormat ?? "DD/MM/YYYY",
+          phoneMask: profile.phoneMask ?? "",
+          cinLength: profile.cinLength ?? "",
+          taxProfile: profile.taxProfile ?? "",
+        });
+        setSettingsReady(true);
       } catch (error) {
         if (!cancelled) setData((current) => ({ ...current, database: { status: "unavailable" }, error: error instanceof Error ? error.message : "Impossible de charger les données." }));
       }
@@ -156,10 +195,44 @@ export function SettingsView({
     return () => { cancelled = true; };
   }, [canViewTeam]);
 
-  function save() {
-    window.localStorage.setItem(storageKey, JSON.stringify(settings));
-    setSaved(true);
-    window.setTimeout(() => setSaved(false), 2500);
+  async function save() {
+    setSaving(true);
+    setSaveError("");
+    try {
+      const response = await fetch("/api/clinic-profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commercialName: settings.commercialName,
+          country: settings.country,
+          address: settings.address,
+          phone: settings.phone,
+          email: settings.email,
+          governorate: settings.governorate,
+          currency: settings.currency,
+          dateFormat: settings.dateFormat,
+          phoneMask: settings.phoneMask,
+          cinLength: settings.cinLength,
+          taxProfile: settings.taxProfile,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Impossible d’enregistrer les paramètres.");
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 2500);
+      try {
+        if (tenantId) window.localStorage.setItem(`${storageKey}:${tenantId}`, JSON.stringify(settings));
+      } catch {
+        setSaveError(label(
+          "Le profil du cabinet est enregistré, mais les préférences locales n’ont pas pu être sauvegardées.",
+          "تم حفظ ملف العيادة، لكن تعذر حفظ التفضيلات المحلية.",
+        ));
+      }
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Impossible d’enregistrer les paramètres.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const tabs: { id: Tab; icon: string; fr: string; ar: string }[] = [
@@ -173,9 +246,10 @@ export function SettingsView({
   return <div className="space-y-5">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><h1 className="text-2xl font-bold tracking-tight text-ink">{label("Paramètres", "الإعدادات")}</h1><p className="mt-1 text-sm text-slate-500">{label("Personnalisez le fonctionnement, l’identité et les préférences du cabinet.", "خصص طريقة العمل وهوية وتفضيلات العيادة.")}</p>{data.user && <p className="mt-1 text-[10px] text-slate-400">{data.user.name} · {data.user.role}</p>}</div>
-      <Button variant="primary" onClick={save} disabled={!canEdit}><Icon name="check" size={14} /> {label("Enregistrer les paramètres", "حفظ الإعدادات")}</Button>
+      <Button variant="primary" onClick={() => void save()} disabled={!canEdit || !settingsReady || saving}><Icon name="check" size={14} /> {saving ? label("Enregistrement…", "جارٍ الحفظ…") : label("Enregistrer les paramètres", "حفظ الإعدادات")}</Button>
     </header>
     {saved && <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{label("Les paramètres ont été enregistrés.", "تم حفظ الإعدادات.")}</p>}
+    {saveError && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{saveError}</p>}
     {data.error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{label(`Impossible de charger les données existantes : ${data.error}`, `تعذر تحميل البيانات الموجودة: ${data.error}`)}</p>}
     <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
       <nav className="h-fit rounded-2xl border border-line bg-white p-2 shadow-sm">{tabs.map((tab) => <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold transition ${activeTab === tab.id ? "bg-violet-50 text-violet-700" : "text-slate-500 hover:bg-slate-50"}`}><Icon name={tab.icon} size={14} />{label(tab.fr, tab.ar)}</button>)}</nav>
@@ -191,7 +265,45 @@ export function SettingsView({
 }
 
 function CabinetSection({ settings, update, label }: { settings: Settings; update: <K extends keyof Settings>(key: K, value: Settings[K]) => void; label: (fr: string, ar: string) => string }) {
-  return <><section className="rounded-2xl border border-line bg-white p-5 shadow-sm"><SectionTitle title={label("Informations du cabinet", "معلومات العيادة")} subtitle={label("Ces coordonnées seront utilisées dans les impressions et les documents PDF.", "ستستخدم هذه البيانات في المطبوعات وملفات PDF.")} /><div className="grid gap-4 md:grid-cols-2"><Field label={label("Nom commercial", "الاسم التجاري")} value={settings.commercialName} onChange={(value) => update("commercialName", value)} /><Field label={label("Pays", "البلد")} value={settings.country} onChange={(value) => update("country", value)} /><Field className="md:col-span-2" label={label("Adresse", "العنوان")} value={settings.address} onChange={(value) => update("address", value)} /><Field label={label("Téléphone du cabinet", "هاتف العيادة")} value={settings.phone} onChange={(value) => update("phone", value)} /><Field label="E-mail" value={settings.email} onChange={(value) => update("email", value)} type="email" /><SelectField label={label("Gouvernorat", "الولاية")} value={settings.governorate} options={["Tunis", "Ariana", "Sousse", "Sfax", "Nabeul"]} onChange={(value) => update("governorate", value)} /><SelectField label={label("Devise", "العملة")} value={settings.currency} options={["TND — Dinar tunisien", "EUR — Euro", "USD — Dollar américain"]} onChange={(value) => update("currency", value)} /></div></section><section className="rounded-2xl border border-line bg-white p-5 shadow-sm"><SectionTitle title={label("Configuration locale tunisienne", "الإعدادات المحلية التونسية")} subtitle={label("Les champs sont adaptés à l’usage en Tunisie. Les règles fiscales restent configurables.", "الحقول مهيأة للاستخدام في تونس. القواعد الجبائية قابلة للتخصيص.")} /><div className="grid gap-4 md:grid-cols-2"><SelectField label={label("Format de date", "تنسيق التاريخ")} value={settings.dateFormat} options={["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY"]} onChange={(value) => update("dateFormat", value)} /><Field label={label("Masque téléphone", "قناع الهاتف")} value={settings.phoneMask} onChange={(value) => update("phoneMask", value)} /><Field label={label("Longueur CIN tunisienne", "طول بطاقة التعريف")} value={settings.cinLength} onChange={(value) => update("cinLength", value)} type="number" /><SelectField label={label("Profil fiscal", "الملف الجبائي")} value={settings.taxProfile} options={["Non configuré — définir avec votre comptable", "Assujetti TVA", "Non assujetti TVA"]} onChange={(value) => update("taxProfile", value)} /></div><p className="mt-4 rounded-lg border border-blue-100 bg-blue-50 px-3 py-3 text-xs text-blue-700"><Icon name="info" size={14} className="mr-2 inline" />{label("Aucun taux fiscal ni tarif de soin n’est codé en dur. Les champs restent paramétrables afin de suivre les évolutions locales.", "لا توجد نسب جبائية أو أسعار علاج ثابتة. الحقول قابلة للتخصيص لمتابعة التطورات المحلية.")}</p></section></>;
+  const isTunisia = ["tunisie", "tunisia"].includes(settings.country.trim().toLowerCase());
+  return <>
+    <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <SectionTitle
+        title={label("Informations du cabinet", "معلومات العيادة")}
+        subtitle={label("Ces coordonnées seront utilisées dans les impressions et les documents PDF.", "ستستخدم هذه البيانات في المطبوعات وملفات PDF.")}
+      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <Field label={label("Nom commercial", "الاسم التجاري")} value={settings.commercialName} onChange={(value) => update("commercialName", value)} />
+        <Field label={label("Pays", "البلد")} value={settings.country} onChange={(value) => update("country", value)} />
+        <Field className="md:col-span-2" label={label("Adresse", "العنوان")} value={settings.address} onChange={(value) => update("address", value)} />
+        <Field label={label("Téléphone du cabinet", "هاتف العيادة")} value={settings.phone} onChange={(value) => update("phone", value)} />
+        <Field label="E-mail" value={settings.email} onChange={(value) => update("email", value)} type="email" />
+        <Field label={label("Région / gouvernorat", "المنطقة / الولاية")} value={settings.governorate} onChange={(value) => update("governorate", value)} />
+        <Field label={label("Devise", "العملة")} value={settings.currency} onChange={(value) => update("currency", value)} />
+      </div>
+    </section>
+    <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+      <SectionTitle
+        title={`${label("Configuration locale", "الإعدادات المحلية")}${settings.country ? ` — ${settings.country}` : ""}`}
+        subtitle={label("Ces préférences sont enregistrées séparément pour chaque cabinet.", "يتم حفظ هذه التفضيلات بشكل منفصل لكل عيادة.")}
+      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <SelectField label={label("Format de date", "تنسيق التاريخ")} value={settings.dateFormat} options={["DD/MM/YYYY", "YYYY-MM-DD", "MM/DD/YYYY"]} onChange={(value) => update("dateFormat", value)} />
+        <Field label={label("Masque téléphone", "قناع الهاتف")} value={settings.phoneMask} onChange={(value) => update("phoneMask", value)} />
+        <Field
+          label={isTunisia ? label("Longueur CIN tunisienne", "طول بطاقة التعريف") : label("Longueur du numéro d’identité", "طول رقم الهوية")}
+          value={settings.cinLength}
+          onChange={(value) => update("cinLength", value)}
+          type="number"
+        />
+        <SelectField label={label("Profil fiscal", "الملف الجبائي")} value={settings.taxProfile} options={["Non configuré — définir avec votre comptable", "Assujetti TVA", "Non assujetti TVA"]} onChange={(value) => update("taxProfile", value)} />
+      </div>
+      <p className="mt-4 rounded-lg border border-blue-100 bg-blue-50 px-3 py-3 text-xs text-blue-700">
+        <Icon name="info" size={14} className="mr-2 inline" />
+        {label("Aucun taux fiscal ni tarif de soin n’est codé en dur. Les réglages locaux restent configurables.", "لا توجد نسب جبائية أو أسعار علاج ثابتة. الإعدادات المحلية قابلة للتخصيص.")}
+      </p>
+    </section>
+  </>;
 }
 
 function AppearanceSection({ settings, update, locale, setLocale, label }: { settings: Settings; update: <K extends keyof Settings>(key: K, value: Settings[K]) => void; locale: "fr" | "ar"; setLocale: (locale: "fr" | "ar") => void; label: (fr: string, ar: string) => string }) {

@@ -14,7 +14,6 @@ import { useI18n } from "@/lib/i18n";
 import { archivePatient, createPatientPrescription, fetchPatientPrescriptions, type PatientPrescription } from "../api";
 import type { PatientDetail } from "../types";
 import { PatientForm } from "./PatientForm";
-import { dentalActCatalog } from "@/features/quotes/dentalActCatalog";
 
 function Info({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -280,7 +279,7 @@ type Treatment = {
   dentist: string;
   plannedDate: string;
 };
-const catalogActNames = new Set(dentalActCatalog.flatMap((group) => group.acts.map((act) => act.toLocaleLowerCase())));
+type TreatmentCatalogGroup = { label: string; options: string[] };
 
 type TreatmentFinance = {
   treatmentId: number;
@@ -328,8 +327,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [patientDentition, setPatientDentition] = useState<"adult" | "child">("adult");
   const [savingDentition, setSavingDentition] = useState(false);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
-  const [treatmentOptions, setTreatmentOptions] = useState<string[]>([]);
-  const additionalTreatmentOptions = treatmentOptions.filter((act) => !catalogActNames.has(act.toLocaleLowerCase()));
+  const [treatmentGroups, setTreatmentGroups] = useState<TreatmentCatalogGroup[]>([]);
   const [practitionerOptions, setPractitionerOptions] = useState<string[]>([]);
   const [finances, setFinances] = useState<TreatmentFinance[]>([]);
   const [financeLoading, setFinanceLoading] = useState(true);
@@ -393,7 +391,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [savingTreatment, setSavingTreatment] = useState(false);
   const [treatmentForm, setTreatmentForm] = useState({
     phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire" as Treatment["status"],
-    dentist: "Praticien", plannedDate: new Date().toISOString().slice(0, 10),
+    dentist: "", plannedDate: new Date().toISOString().slice(0, 10),
   });
 
 
@@ -543,26 +541,33 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetch("/api/treatments", { cache: "no-store" }),
+      fetch("/api/treatment-catalog", { cache: "no-store" }),
       fetch("/api/practitioners", { cache: "no-store" }),
     ])
-      .then(async ([treatmentResponse, practitionerResponse]) => {
-        const [treatmentBody, practitionerBody] = await Promise.all([
-          treatmentResponse.json().catch(() => ({})),
+      .then(async ([catalogResponse, practitionerResponse]) => {
+        const [catalogBody, practitionerBody] = await Promise.all([
+          catalogResponse.json().catch(() => ({})),
           practitionerResponse.json().catch(() => ({})),
         ]);
-        if (!treatmentResponse.ok || !practitionerResponse.ok) {
-          throw new Error(treatmentBody.error ?? practitionerBody.error ?? "Chargement des listes de traitements et praticiens impossible.");
+        if (!catalogResponse.ok || !practitionerResponse.ok) {
+          throw new Error(catalogBody.error ?? practitionerBody.error ?? "Chargement des listes d'actes et praticiens impossible.");
         }
         return {
-          treatmentNames: (treatmentBody as { data: Array<{ treatment: string }> }).data.map((item) => item.treatment),
+          treatmentGroups: (catalogBody as { data: TreatmentCatalogGroup[] }).data,
           practitionerNames: (practitionerBody as { data: Array<{ name: string }> }).data.map((item) => item.name),
         };
       })
-      .then(({ treatmentNames, practitionerNames }) => {
+      .then(({ treatmentGroups: groups, practitionerNames }) => {
         if (!active) return;
-        setTreatmentOptions([...new Set(treatmentNames.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")));
-        setPractitionerOptions([...new Set(practitionerNames.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")));
+        setTreatmentGroups(groups);
+        const practitioners = [...new Set(practitionerNames.filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+        setPractitionerOptions(practitioners);
+        setTreatmentForm((current) => ({
+          ...current,
+          dentist: practitioners.length === 1
+            ? practitioners[0]
+            : practitioners.includes(current.dentist) ? current.dentist : "",
+        }));
       })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : "Chargement des listes de choix impossible.");
@@ -943,6 +948,15 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
 
   async function saveTreatment(event: FormEvent<HTMLFormElement>) {
       event.preventDefault();
+      if (!treatmentGroups.some((group) => group.options.includes(treatmentForm.treatment))) {
+        setError("Choisissez un acte parmi les valeurs prédéfinies.");
+        return;
+      }
+      if (!practitionerOptions.includes(treatmentForm.dentist)) {
+        setError("Sélectionnez un praticien dans la liste.");
+        return;
+      }
+      setError("");
       setSavingTreatment(true);
       try {
         const response = await fetch(`/api/patients/${p.id}/treatments`, {
@@ -957,7 +971,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         setTreatments(result.data);
         await refreshFinances();
         setTreatmentOpen(false);
-        setTreatmentForm({ phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire", dentist: "Praticien", plannedDate: new Date().toISOString().slice(0, 10) });
+        setTreatmentForm({ phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire", dentist: practitionerOptions.length === 1 ? practitionerOptions[0] : "", plannedDate: new Date().toISOString().slice(0, 10) });
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : "Enregistrement du traitement impossible.");
       } finally {
@@ -1284,7 +1298,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-500">Acte / traitement *
-                <SearchableInput required value={treatmentForm.treatment} onChange={(value) => setTreatmentForm((current) => ({ ...current, treatment: value }))} options={additionalTreatmentOptions} groups={dentalActCatalog.map((group) => ({ label: group.label, options: group.acts }))} placeholder="Rechercher ou saisir un acte" className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+                <SearchableInput required allowCustom={false} value={treatmentForm.treatment} onChange={(value) => setTreatmentForm((current) => ({ ...current, treatment: value }))} options={[]} groups={treatmentGroups} placeholder="Rechercher un acte" className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
               </label>
               <label className="text-xs font-semibold text-slate-500">Dent(s) concernée(s)
                 <ToothPicker value={treatmentForm.teeth} onChange={(value) => setTreatmentForm((current) => ({ ...current, teeth: value }))} />
@@ -1298,7 +1312,10 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                 </select>
               </label>
               <label className="text-xs font-semibold text-slate-500">Praticien
-                <SearchableInput required value={treatmentForm.dentist} onChange={(value) => setTreatmentForm((current) => ({ ...current, dentist: value }))} options={practitionerOptions} placeholder="Rechercher ou saisir un praticien" className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+                <select required value={treatmentForm.dentist} onChange={(event) => setTreatmentForm((current) => ({ ...current, dentist: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent">
+                  <option value="">{practitionerOptions.length ? "Sélectionner un praticien" : "Aucun praticien disponible"}</option>
+                  {practitionerOptions.map((practitioner) => <option key={practitioner}>{practitioner}</option>)}
+                </select>
               </label>
               <label className="text-xs font-semibold text-slate-500">Date prévue
                 <input required type="date" value={treatmentForm.plannedDate} onChange={(event) => setTreatmentForm((current) => ({ ...current, plannedDate: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />

@@ -3,7 +3,7 @@ export type DentalActGroup = {
   acts: string[];
 };
 
-export const dentalActCatalog: DentalActGroup[] = [
+export const DEFAULT_DENTAL_ACT_CATALOG: DentalActGroup[] = [
   {
     label: "Consultation et diagnostic",
     acts: [

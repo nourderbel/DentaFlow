@@ -5,6 +5,7 @@ import { HttpError, withAuth, withTransaction, WRITE_ROLES } from "@/server/http
 import { nextDocumentNumber } from "@/server/numbering";
 import { getPool } from "@/server/db";
 import { decimalToMilli } from "@/server/modules/patients/treatment-finances";
+import { resolveDentalActs } from "@/server/modules/treatments/dental-act-catalog";
 
 const quoteSchema = z.object({
   patientId: z.number().int().positive(),
@@ -74,6 +75,17 @@ export const POST = withAuth(
   async (request, session) => {
     const parsed = quoteSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Devis invalide.");
+    const canonicalActs = await resolveDentalActs(
+      session.tenantId,
+      parsed.data.items.map((item) => item.description),
+    );
+    if (canonicalActs.some((act) => !act)) {
+      throw new HttpError(400, "Choisissez chaque acte parmi les valeurs prédéfinies.");
+    }
+    const items = parsed.data.items.map((item, index) => ({
+      ...item,
+      description: canonicalActs[index]!,
+    }));
     const totalMilli = parsed.data.items.reduce(
       (total, item) => total + decimalToMilli(item.unitPrice) * item.quantity,
       0,
@@ -97,7 +109,7 @@ export const POST = withAuth(
          VALUES (?, ?, ?, ?, CURRENT_DATE(), ?, ?, 'DRAFT', ?)`,
         [session.tenantId, number, parsed.data.patientId, session.userId, totalMilli / 1000, totalMilli / 1000, parsed.data.notes || null],
       );
-      for (const item of parsed.data.items) {
+      for (const item of items) {
         await connection.query(
           `INSERT INTO quote_items (tenant_id, quote_id, tooth_fdi, description, quantity, unit_price_tnd)
            VALUES (?, ?, ?, ?, ?, ?)`,
@@ -109,7 +121,7 @@ export const POST = withAuth(
         patient_id: parsed.data.patientId,
         status: "Brouillon",
         notes: parsed.data.notes || null,
-        acts: parsed.data.items.map((item) => ({ description: item.description, quantity: item.quantity, tooth: item.tooth })),
+        acts: items.map((item) => ({ description: item.description, quantity: item.quantity, tooth: item.tooth })),
         total: totalMilli / 1000,
       });
       const dates = await connection.query("SELECT DATE_FORMAT(CURRENT_DATE(), '%Y-%m-%d') AS date");
@@ -122,14 +134,14 @@ export const POST = withAuth(
         date: quote.date,
         patient: quote.patient,
         patientId: parsed.data.patientId,
-        items: parsed.data.items.map((item) => ({
+        items: items.map((item) => ({
           description: item.description,
           quantity: item.quantity,
           unitPrice: Number(item.unitPrice),
           tooth: item.tooth,
         })),
-        act: parsed.data.items.map((item) => item.description).join(" · "),
-        acts: parsed.data.items.reduce((quantity, item) => quantity + item.quantity, 0),
+        act: items.map((item) => item.description).join(" · "),
+        acts: items.reduce((quantity, item) => quantity + item.quantity, 0),
         amount: totalMilli / 1000,
         notes: parsed.data.notes,
         status: "Brouillon",

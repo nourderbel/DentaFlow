@@ -7,7 +7,6 @@ import { Modal } from "@/components/ui/Modal";
 import { SearchableInput } from "@/components/ui/SearchableInput";
 import { FDI_TEETH } from "@/components/ui/ToothPicker";
 import { PatientSearchField, type PatientOption } from "./PatientSearchField";
-import { dentalActCatalog } from "./dentalActCatalog";
 import { ClinicDocumentHeader } from "@/features/documents/ClinicDocumentHeader";
 import { DocumentSignatureFields } from "@/features/documents/DocumentSignatureFields";
 import { useI18n } from "@/lib/i18n";
@@ -18,7 +17,7 @@ type ClinicProfile = { name: string; address: string; city: string; governorate:
 type QuoteItem = { description: string; quantity: number; unitPrice: number; tooth: number | null };
 type Quote = { id: number; number: string; date: string; patient: string; patientId: number; items: QuoteItem[]; act: string; acts: number; amount: number; notes: string; status: QuoteStatus; invoiceNumber: string | null };
 type QuoteItemForm = { id: number; description: string; quantity: string; unitPrice: string; tooth: string };
-type TreatmentOption = { treatment: string };
+type DentalActGroup = { label: string; options: string[] };
 
 const statusStyles: Record<QuoteStatus, string> = {
   Brouillon: "bg-amber-50 text-amber-700",
@@ -322,7 +321,7 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
   const [items, setItems] = useState<QuoteItemForm[]>([{ id: 0, description: "", quantity: "1", unitPrice: "", tooth: "" }]);
   const [notes, setNotes] = useState("");
   const nextItemId = useRef(1);
-  const [existingTreatmentOptions, setExistingTreatmentOptions] = useState<string[]>([]);
+  const [actGroups, setActGroups] = useState<DentalActGroup[]>([]);
   const [treatmentsError, setTreatmentsError] = useState("");
   const [selectedPatient, setSelectedPatient] = useState<PatientOption | null>(null);
   const [patientSelectionError, setPatientSelectionError] = useState("");
@@ -332,16 +331,14 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/treatments", { cache: "no-store", signal: controller.signal })
+    fetch("/api/treatment-catalog", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error ?? (locale === "ar" ? "تعذر تحميل قائمة العلاجات." : "Chargement des actes impossible."));
-        return body as { data: TreatmentOption[] };
+        return body as { data: DentalActGroup[] };
       })
       .then(({ data }) => {
-        if (!controller.signal.aborted) {
-          setExistingTreatmentOptions([...new Set(data.map((item) => item.treatment.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, locale)));
-        }
+        if (!controller.signal.aborted) setActGroups(data);
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setTreatmentsError(error instanceof Error ? error.message : (locale === "ar" ? "تعذر تحميل قائمة العلاجات." : "Chargement des actes impossible."));
@@ -349,8 +346,7 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
     return () => controller.abort();
   }, [locale]);
 
-  const catalogActs = new Set(dentalActCatalog.flatMap((group) => group.acts.map((act) => act.toLocaleLowerCase())));
-  const additionalTreatmentOptions = existingTreatmentOptions.filter((act) => !catalogActs.has(act.toLocaleLowerCase()));
+  const catalogActs = new Set(actGroups.flatMap((group) => group.options.map((act) => act.toLocaleLowerCase(locale))));
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -364,6 +360,10 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
       unitPrice: item.unitPrice,
       tooth: item.tooth ? Number(item.tooth) : null,
     }));
+    if (validItems.some((item) => !catalogActs.has(item.description.toLocaleLowerCase(locale)))) {
+      setError(label("Choisissez chaque acte dans la liste prédéfinie.", "يرجى اختيار كل علاج من القائمة المحددة مسبقاً."));
+      return;
+    }
     if (validItems.some((item) =>
       !item.description ||
       !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 999 ||
@@ -390,7 +390,7 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
       <form onSubmit={save} className="space-y-4" dir={locale === "ar" ? "rtl" : "ltr"}>
         <div className="rounded-xl bg-violet-50/70 px-4 py-3">
           <p className="text-sm font-semibold text-violet-900">{label("Préparer une proposition de soins", "إعداد مقترح للعلاج")}</p>
-          <p className="mt-1 text-xs leading-relaxed text-violet-700">{label("Choisissez parmi les actes dentaires prédéfinis ou saisissez un soin personnalisé. Le tarif reste à adapter au cabinet.", "اختر من قائمة العلاجات السنية المحددة مسبقاً أو أدخل علاجاً مخصصاً. يمكن تعديل السعر حسب العيادة.")}</p>
+          <p className="mt-1 text-xs leading-relaxed text-violet-700">{label("Choisissez un acte dentaire prédéfini. Le tarif reste à adapter au cabinet.", "اختر علاجاً سنياً محدداً مسبقاً. يمكن تعديل السعر حسب العيادة.")}</p>
         </div>
 
         <PatientSearchField locale={locale} selectedPatient={selectedPatient} onSelect={(patient) => { setSelectedPatient(patient); setPatientSelectionError(""); }} />
@@ -418,11 +418,12 @@ function NewQuoteModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onClo
                 {label(`Acte / traitement ${index + 1}`, `العلاج ${index + 1}`)} <span className="text-rose-500" aria-hidden="true">*</span>
                 <SearchableInput
                   required
+                  allowCustom={false}
                   value={item.description}
                   onChange={(description) => setItems((current) => current.map((line) => line.id === item.id ? { ...line, description } : line))}
-                  options={additionalTreatmentOptions}
-                  groups={dentalActCatalog.map((group) => ({ label: group.label, options: group.acts }))}
-                  placeholder={label("Rechercher ou saisir un acte", "ابحث أو أدخل علاجاً")}
+                  options={[]}
+                  groups={actGroups}
+                  placeholder={label("Rechercher un acte", "ابحث عن علاج")}
                   className={fieldClass}
                 />
               </label>

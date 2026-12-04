@@ -26,7 +26,7 @@ export function AppShell({ userName, role, roleCode, children }: Props) {
     <div className="min-h-screen">
       <Sidebar open={menuOpen} onClose={() => setMenuOpen(false)} roleCode={roleCode} />
       <div className="md:pl-64">
-        <Topbar userName={userName} role={role} onMenuClick={() => setMenuOpen(true)} />
+        <Topbar userName={userName} role={role} roleCode={roleCode} onMenuClick={() => setMenuOpen(true)} />
         <main className="mx-auto max-w-[1600px] p-4 md:p-8">
           <button
             type="button"

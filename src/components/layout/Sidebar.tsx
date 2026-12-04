@@ -54,6 +54,7 @@ export function Sidebar({ open, onClose, roleCode }: { open: boolean; onClose: (
             <div key={group.title}>
               <p className="mb-1 px-3 text-xs font-bold uppercase tracking-wider text-slate-600">{t(`nav.${group.title}`)}</p>
               {group.items.filter((item) => {
+                if (item.href === "/support") return true;
                 return viewableModules === null || viewableModules.includes(accessModule(item.href));
               }).map((item) => (
                 <Link

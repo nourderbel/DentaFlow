@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/server/auth/session";
 import { getPool } from "@/server/db";
 import { AppShell } from "@/components/layout/AppShell";
+import { getPlatformMaintenanceStatus } from "@/server/platform/schema";
 
 const ROLE_LABELS: Record<string, string> = {
   DENTIST: "Dentiste",
@@ -9,6 +10,8 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const maintenance = await getPlatformMaintenanceStatus();
+  if (maintenance.enabled) redirect("/maintenance");
   const session = await getSession();
   if (!session) redirect("/login");
 

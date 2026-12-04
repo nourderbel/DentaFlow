@@ -3,6 +3,7 @@ import { z } from "zod";
 import { HttpError, withAuth, withTransaction, WRITE_ROLES } from "@/server/http";
 import { audit } from "@/server/audit";
 import { nextDocumentNumber } from "@/server/numbering";
+import { getEffectiveUserId } from "@/server/auth/access-control";
 import { patientInputSchema } from "@/server/modules/patients/patients.schema";
 import * as repo from "@/server/modules/patients/patients.repository";
 
@@ -47,6 +48,7 @@ export const POST = withAuth(
       }
     }
 
+    const ownerUserId = await getEffectiveUserId(session);
     const imported = await withTransaction(async (connection) => {
       const created: Array<{ lineNumber: number; patientNumber: string }> = [];
       for (const row of validRows) {
@@ -57,7 +59,7 @@ export const POST = withAuth(
         }
 
         const number = await nextDocumentNumber(connection, session.tenantId, "patient", "PAT");
-        const patientId = await repo.insertPatient(connection, session.tenantId, session.userId, number, patient);
+        const patientId = await repo.insertPatient(connection, session.tenantId, ownerUserId, number, patient);
         await connection.query(
           "UPDATE patients SET balance_tnd = ?, last_visit = ? WHERE id = ? AND tenant_id = ?",
           [balance, lastVisit, patientId, session.tenantId],

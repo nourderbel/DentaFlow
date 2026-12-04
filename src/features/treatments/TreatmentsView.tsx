@@ -15,6 +15,7 @@ type Treatment = {
   treatment: string; teeth: string | null; amount: string | number;
   status: "À faire" | "En cours" | "Terminé"; dentist: string; plannedDate: string;
 };
+type TreatmentCatalogGroup = { label: string; options: string[] };
 
 const statusStyles: Record<Treatment["status"], string> = {
   "À faire": "bg-amber-50 text-amber-700",
@@ -25,6 +26,7 @@ const statusStyles: Record<Treatment["status"], string> = {
 export function TreatmentsView() {
   const { locale, t } = useI18n();
   const [treatments, setTreatments] = useState<Treatment[]>([]);
+  const [treatmentGroups, setTreatmentGroups] = useState<TreatmentCatalogGroup[]>([]);
   const [patients, setPatients] = useState<PatientListItem[]>([]);
   const [practitionerOptions, setPractitionerOptions] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,27 +38,37 @@ export function TreatmentsView() {
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState("");
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({ patientId: "", phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire" as Treatment["status"], dentist: "Praticien", plannedDate: new Date().toISOString().slice(0, 10) });
+  const [form, setForm] = useState({ patientId: "", phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire" as Treatment["status"], dentist: "", plannedDate: new Date().toISOString().slice(0, 10) });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [treatmentResponse, patientResponse, practitionerResponse] = await Promise.all([
+      const [treatmentResponse, patientResponse, practitionerResponse, catalogResponse] = await Promise.all([
         fetch("/api/treatments", { cache: "no-store" }),
         fetch("/api/patients", { cache: "no-store" }),
         fetch("/api/practitioners", { cache: "no-store" }),
+        fetch("/api/treatment-catalog", { cache: "no-store" }),
       ]);
-      const [treatmentBody, patientBody, practitionerBody] = await Promise.all([
+      const [treatmentBody, patientBody, practitionerBody, catalogBody] = await Promise.all([
         treatmentResponse.json(),
         patientResponse.json(),
         practitionerResponse.json(),
+        catalogResponse.json(),
       ]);
-      if (!treatmentResponse.ok || !patientResponse.ok || !practitionerResponse.ok) {
-        throw new Error(treatmentBody.error ?? patientBody.error ?? practitionerBody.error ?? "Chargement impossible.");
+      if (!treatmentResponse.ok || !patientResponse.ok || !practitionerResponse.ok || !catalogResponse.ok) {
+        throw new Error(treatmentBody.error ?? patientBody.error ?? practitionerBody.error ?? catalogBody.error ?? "Chargement impossible.");
       }
       setTreatments(treatmentBody.data);
+      setTreatmentGroups(catalogBody.data);
       setPatients(patientBody.data);
-      setPractitionerOptions([...new Set((practitionerBody.data as Array<{ name: string }>).map((item) => item.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")));
+      const practitioners = [...new Set((practitionerBody.data as Array<{ name: string }>).map((item) => item.name).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr"));
+      setPractitionerOptions(practitioners);
+      setForm((current) => ({
+        ...current,
+        dentist: practitioners.length === 1
+          ? practitioners[0]
+          : practitioners.includes(current.dentist) ? current.dentist : "",
+      }));
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Chargement impossible.");
@@ -75,10 +87,7 @@ export function TreatmentsView() {
     [patientFilter, statusFilter, treatments],
   );
   const phases = useMemo(() => [...new Set(filtered.map((item) => item.phase))], [filtered]);
-  const treatmentOptions = useMemo(
-    () => [...new Set(treatments.map((item) => item.treatment).filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")),
-    [treatments],
-  );
+  const treatmentOptions = useMemo(() => treatmentGroups.flatMap((group) => group.options), [treatmentGroups]);
   const completed = treatments.filter((item) => item.status === "Terminé").length;
   const inProgress = treatments.filter((item) => item.status === "En cours").length;
   const plannedAmount = treatments.reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -88,6 +97,14 @@ export function TreatmentsView() {
   async function saveTreatment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!form.patientId) return;
+    if (!treatmentOptions.includes(form.treatment)) {
+      setError(label("Choisissez un acte parmi les valeurs prédéfinies.", "يرجى اختيار علاج من القائمة المحددة مسبقاً."));
+      return;
+    }
+    if (!practitionerOptions.includes(form.dentist)) {
+      setError(label("Sélectionnez un praticien dans la liste.", "يرجى اختيار ممارس من القائمة."));
+      return;
+    }
     setSaving(true);
     try {
       const response = await fetch(`/api/patients/${form.patientId}/treatments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, amount: Number(form.amount) || 0 }) });
@@ -263,7 +280,7 @@ export function TreatmentsView() {
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5"><div><h2 className="font-bold text-ink">{label("Plan de traitement", "خطة العلاج")}</h2><p className="mt-1 text-xs text-slate-400">{label("Par patient · statut · praticien", "حسب المريض · الحالة · الممارس")}</p></div><div className="flex gap-2"><select value={patientFilter} onChange={(event) => setPatientFilter(event.target.value)} className="rounded-lg border border-line px-3 py-2 text-xs"><option value="">{label("Tous les patients", "كل المرضى")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-lg border border-line px-3 py-2 text-xs"><option value="">{label("Tous les statuts", "كل الحالات")}</option>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></div></div>{loading ? <p className="p-8 text-center text-sm text-slate-400">{t("common.loading")}</p> : filtered.length === 0 ? <p className="p-8 text-center text-sm text-slate-400">{label("Aucun traitement enregistré.", "لا توجد علاجات مسجلة.")}</p> : <div>{phases.map((phase) => <div key={phase}><div className="flex justify-between border-b border-line bg-slate-50 px-5 py-3 text-xs font-semibold text-ink"><span>{phase}</span><span className="text-slate-400">{filtered.filter((item) => item.phase === phase).length} acte(s)</span></div>{filtered.filter((item) => item.phase === phase).map((item) => <div key={item.id} className="grid items-center gap-3 border-b border-line px-5 py-4 text-xs md:grid-cols-[minmax(180px,1.5fr)_70px_100px_80px_100px]"><div><p className="font-semibold text-ink">{item.treatment}</p><p className="mt-1 text-[10px] text-slate-400">{item.patientName} · {item.dentist}</p></div><span className="text-slate-500">{item.teeth || "—"}</span><span className={`rounded-full px-2 py-1 text-center font-semibold ${statusStyles[item.status]}`}>{item.status}</span><span className="font-semibold text-slate-600">{formatMoney(Number(item.amount))}</span><span className="text-slate-500">{formatDate(item.plannedDate, undefined, locale)}</span></div>)}</div>)}</div>}</section>
       <section className="rounded-2xl border border-line bg-white p-5 shadow-sm"><h2 className="font-bold text-ink">{label("Phases types", "مراحل العلاج")}</h2><p className="mt-1 text-xs text-slate-400">{label("Progression des soins", "تقدم الرعاية")}</p><div className="mt-5 space-y-3">{phaseCounts.map((item, index) => <div key={item.phase} className="flex items-center gap-3 border-b border-line pb-3"><span className="grid h-6 w-6 place-items-center rounded-md bg-accent/10 text-[10px] font-bold text-accent">{String(index + 1).padStart(2, "0")}</span><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink">{item.phase}</p><p className="mt-1 text-[10px] text-slate-400">{item.count} acte(s)</p></div></div>)}{phaseCounts.length === 0 && <p className="py-6 text-sm text-slate-400">{label("Aucune phase.", "لا توجد مراحل.")}</p>}</div><p className="mt-5 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">{label("Les plans et tarifs sont établis et validés par le praticien.", "يتم إعداد الخطط والتعريفات واعتمادها من قبل الممارس.")}</p></section>
     </div>
-    {modalOpen && <Modal title={label("Ajouter un acte", "إضافة علاج")} onClose={() => setModalOpen(false)}><form onSubmit={saveTreatment} className="space-y-4"><Field label={label("Patient", "المريض")}><select required value={form.patientId} onChange={(event) => setForm({ ...form, patientId: event.target.value })} className="input"><option value="">{label("Sélectionner", "اختر")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select></Field><div className="grid gap-3 sm:grid-cols-2"><Field label={label("Phase", "المرحلة")}><input required maxLength={80} className="input" value={form.phase} onChange={(event) => setForm({ ...form, phase: event.target.value })} /></Field><Field label={label("Acte / traitement", "العلاج")}><SearchableInput required className="input" value={form.treatment} onChange={(treatment) => setForm((current) => ({ ...current, treatment }))} options={treatmentOptions} placeholder={label("Rechercher ou saisir un acte", "ابحث أو أدخل علاجاً")} /></Field><Field label={label("Dent(s)", "السن")}><ToothPicker value={form.teeth} onChange={(teeth) => setForm((current) => ({ ...current, teeth }))} /></Field><Field label={label("Montant", "المبلغ")}><input required type="number" min="0" step="0.001" className="input" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></Field><Field label={label("Statut", "الحالة")}><select className="input" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as Treatment["status"] })}>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></Field><Field label={label("Date prévue", "التاريخ المتوقع")}><input required type="date" className="input" value={form.plannedDate} onChange={(event) => setForm({ ...form, plannedDate: event.target.value })} /></Field></div><Field label={label("Praticien", "الممارس")}><SearchableInput required className="input" value={form.dentist} onChange={(dentist) => setForm((current) => ({ ...current, dentist }))} options={practitionerOptions} placeholder={label("Rechercher ou saisir un praticien", "ابحث عن الممارس")} /></Field><div className="flex justify-end gap-2"><Button type="button" onClick={() => setModalOpen(false)}>{t("common.cancel")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? t("form.saving") : t("common.save")}</Button></div></form></Modal>}
+    {modalOpen && <Modal title={label("Ajouter un acte", "إضافة علاج")} onClose={() => setModalOpen(false)}><form onSubmit={saveTreatment} className="space-y-4"><Field label={label("Patient", "المريض")}><select required value={form.patientId} onChange={(event) => setForm({ ...form, patientId: event.target.value })} className="input"><option value="">{label("Sélectionner", "اختر")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select></Field><div className="grid gap-3 sm:grid-cols-2"><Field label={label("Phase", "المرحلة")}><input required maxLength={80} className="input" value={form.phase} onChange={(event) => setForm({ ...form, phase: event.target.value })} /></Field><Field label={label("Acte / traitement", "العلاج")}><SearchableInput required allowCustom={false} className="input" value={form.treatment} onChange={(treatment) => setForm((current) => ({ ...current, treatment }))} options={[]} groups={treatmentGroups} placeholder={label("Rechercher un acte", "ابحث عن علاج")} /></Field><Field label={label("Dent(s)", "السن")}><ToothPicker value={form.teeth} onChange={(teeth) => setForm((current) => ({ ...current, teeth }))} /></Field><Field label={label("Montant", "المبلغ")}><input required type="number" min="0" step="0.001" className="input" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></Field><Field label={label("Statut", "الحالة")}><select className="input" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as Treatment["status"] })}>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></Field><Field label={label("Date prévue", "التاريخ المتوقع")}><input required type="date" className="input" value={form.plannedDate} onChange={(event) => setForm({ ...form, plannedDate: event.target.value })} /></Field></div><Field label={label("Praticien", "الممارس")}><select required className="input" value={form.dentist} onChange={(event) => setForm((current) => ({ ...current, dentist: event.target.value }))} disabled={loading || practitionerOptions.length === 0}><option value="">{label(loading ? "Chargement…" : practitionerOptions.length ? "Sélectionner un praticien" : "Aucun praticien disponible", loading ? "جارٍ التحميل..." : practitionerOptions.length ? "اختر ممارساً" : "لا يوجد ممارسون")}</option>{practitionerOptions.map((practitioner) => <option key={practitioner}>{practitioner}</option>)}</select></Field><div className="flex justify-end gap-2"><Button type="button" onClick={() => setModalOpen(false)}>{t("common.cancel")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? t("form.saving") : t("common.save")}</Button></div></form></Modal>}
   </div>;
 }
 

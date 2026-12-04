@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
@@ -52,6 +53,10 @@ export default function LoginPage() {
         <Button type="submit" variant="primary" className="w-full" disabled={loading}>
           {loading ? t("auth.loggingIn") : t("auth.login")}
         </Button>
+        <p className="mt-4 text-center text-sm text-slate-500">
+          Administration de la plateforme ?{" "}
+          <Link href="/platform/login" className="font-semibold text-accent hover:underline">Accéder au portail super-admin</Link>
+        </p>
       </form>
     </main>
   );

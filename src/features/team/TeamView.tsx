@@ -142,7 +142,7 @@ export function TeamView() {
       }));
       setMembers((current) => [result.data, ...current]);
       setInviteOpen(false);
-      setMessage(label("Le compte a été créé.", "تم إنشاء الحساب."));
+      setMessage(label("Le compte a été ajouté à l’équipe de ce cabinet.", "تمت إضافة الحساب إلى فريق هذه العيادة."));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : label("Création impossible.", "تعذر إنشاء الحساب."));
     }
@@ -410,8 +410,8 @@ function InviteModal({ locale, onClose, onSave }: {
   return <Modal title={label("Inviter un utilisateur", "دعوة مستخدم")} onClose={onClose}><form onSubmit={(event) => { event.preventDefault(); void onSave(form); }} className="space-y-4">
     <label className="block text-sm font-semibold text-slate-700">{label("Nom et prénom", "الاسم واللقب")}<input required minLength={2} className="input mt-1" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
     <label className="block text-sm font-semibold text-slate-700">{label("Adresse e-mail", "البريد الإلكتروني")}<input required type="email" className="input mt-1" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
-    <label className="block text-sm font-semibold text-slate-700">{label("Type de compte", "نوع الحساب")}<select className="input mt-1" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}><option value="DENTIST">{label("Médecin", "طبيب أسنان")}</option><option value="SECRETARY">{label("Secrétaire", "سكرتير(ة)")}</option></select><span className="mt-1 block text-xs font-normal text-slate-500">{label("Les groupes et exceptions individuelles permettent d’ajuster les droits après création.", "يمكن ضبط الصلاحيات عبر المجموعات والاستثناءات بعد الإنشاء.")}</span></label>
-    <label className="block text-sm font-semibold text-slate-700">{label("Mot de passe initial", "كلمة المرور الأولية")}<input required minLength={8} type="password" className="input mt-1" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
+    <label className="block text-sm font-semibold text-slate-700">{label("Type de compte", "نوع الحساب")}<select className="input mt-1" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as Role })}><option value="DENTIST">{label("Médecin", "طبيب أسنان")}</option><option value="SECRETARY">{label("Secrétaire", "سكرتير(ة)")}</option></select><span className="mt-1 block text-xs font-normal text-slate-500">{form.role === "DENTIST" ? label("Le médecin rejoindra l’équipe du cabinet actuel. Pour créer un cabinet indépendant, l’administrateur de la plateforme doit le créer séparément.", "سينضم الطبيب إلى فريق العيادة الحالية. لإنشاء عيادة مستقلة، يجب على مسؤول المنصة إنشاؤها بشكل منفصل.") : label("La secrétaire rejoindra l’équipe du cabinet actuel.", "ستنضم السكرتيرة إلى فريق العيادة الحالية.")}</span></label>
+    <label className="block text-sm font-semibold text-slate-700">{label("Mot de passe initial (6 caractères minimum)", "كلمة المرور الأولية (6 أحرف على الأقل)")}<input required minLength={6} type="password" className="input mt-1" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
     <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>{label("Annuler", "إلغاء")}</Button><Button type="submit" variant="primary">{label("Créer le compte", "إنشاء الحساب")}</Button></div>
   </form></Modal>;
 }

@@ -120,7 +120,7 @@ export function SearchableInput({ value, onChange, options, groups, placeholder,
           })}
           {visibleOptions.length === 0 && (
             <p className="px-3 py-2 text-sm text-slate-400">
-              {allowCustom ? "Aucun résultat. Vous pouvez conserver votre saisie comme valeur personnalisée." : "Aucune catégorie correspondante."}
+              {allowCustom ? "Aucun résultat. Vous pouvez conserver votre saisie comme valeur personnalisée." : "Aucune valeur prédéfinie correspondante."}
             </p>
           )}
         </div>

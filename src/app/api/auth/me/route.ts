@@ -13,7 +13,7 @@ export async function GET() {
   );
   if (!rows[0]) return NextResponse.json({ error: "Compte introuvable." }, { status: 401 });
   return NextResponse.json({
-    user: { id: rows[0].id, name: rows[0].full_name, email: rows[0].email, role: rows[0].role },
+    user: { id: rows[0].id, tenantId: session.tenantId, name: rows[0].full_name, email: rows[0].email, role: rows[0].role },
     viewableModules: await getViewableModules(session),
   }, { headers: { "Cache-Control": "no-store" } });
 }

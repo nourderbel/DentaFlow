@@ -4,6 +4,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { SearchableInput } from "@/components/ui/SearchableInput";
 import { PatientSearchField, type PatientOption } from "@/features/quotes/PatientSearchField";
 import { ClinicDocumentHeader } from "@/features/documents/ClinicDocumentHeader";
 import { DocumentSignatureFields } from "@/features/documents/DocumentSignatureFields";
@@ -20,6 +21,7 @@ type Invoice = {
   paid: number; status: InvoiceStatus; quoteId: number | null; items: InvoiceItem[];
 };
 type ClinicProfile = { name: string; address: string; city: string; governorate: string; phone: string; email: string };
+type DentalActGroup = { label: string; options: string[] };
 
 const statusStyles: Record<InvoiceStatus, string> = {
   "Impayée": "bg-orange-50 text-orange-700",
@@ -327,12 +329,33 @@ function NewInvoiceModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onC
   const label = (fr: string, ar: string) => locale === "ar" ? ar : fr;
   const [patient, setPatient] = useState<PatientOption | null>(null);
   const [form, setForm] = useState({ description: "", amount: "" });
+  const [actGroups, setActGroups] = useState<DentalActGroup[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/treatment-catalog", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error ?? (locale === "ar" ? "تعذر تحميل قائمة العلاجات." : "Chargement des actes impossible."));
+        return body as { data: DentalActGroup[] };
+      })
+      .then(({ data }) => { if (!controller.signal.aborted) setActGroups(data); })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : (locale === "ar" ? "تعذر تحميل قائمة العلاجات." : "Chargement des actes impossible."));
+      });
+    return () => controller.abort();
+  }, [locale]);
+
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!patient) {
       setError(label("Sélectionnez un patient dans les résultats de recherche.", "يرجى اختيار مريض من نتائج البحث."));
+      return;
+    }
+    if (!actGroups.some((group) => group.options.includes(form.description))) {
+      setError(label("Choisissez un acte parmi les valeurs prédéfinies.", "يرجى اختيار علاج من القائمة المحددة مسبقاً."));
       return;
     }
     setSaving(true);
@@ -345,5 +368,5 @@ function NewInvoiceModal({ locale, onClose, onSave }: { locale: "fr" | "ar"; onC
       setSaving(false);
     }
   }
-  return <Modal title={label("Nouvelle facture", "فاتورة جديدة")} onClose={onClose}><form onSubmit={submit} className="space-y-4" dir={locale === "ar" ? "rtl" : "ltr"}><PatientSearchField locale={locale} selectedPatient={patient} onSelect={setPatient} /><label className="block text-sm font-semibold text-slate-700">{label("Description", "الوصف")}<input required maxLength={180} className="input mt-1" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder={label("Ex. : Détartrage", "مثال: إزالة الجير")} /></label><label className="block text-sm font-semibold text-slate-700">{label("Total TTC", "المجموع")}<input required min="0.001" step="0.001" type="number" className="input mt-1" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></label>{error && <p role="alert" className="text-sm text-rose-600">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>{label("Annuler", "إلغاء")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? label("Enregistrement…", "جارٍ الحفظ…") : label("Créer la facture", "إنشاء الفاتورة")}</Button></div></form></Modal>;
+  return <Modal title={label("Nouvelle facture", "فاتورة جديدة")} onClose={onClose}><form onSubmit={submit} className="space-y-4" dir={locale === "ar" ? "rtl" : "ltr"}><PatientSearchField locale={locale} selectedPatient={patient} onSelect={setPatient} /><label className="block text-sm font-semibold text-slate-700">{label("Acte / traitement", "العلاج")}<SearchableInput required allowCustom={false} value={form.description} onChange={(description) => setForm((current) => ({ ...current, description }))} options={[]} groups={actGroups} placeholder={label("Rechercher un acte", "ابحث عن علاج")} className="input mt-1" /></label><label className="block text-sm font-semibold text-slate-700">{label("Total TTC", "المجموع")}<input required min="0.001" step="0.001" type="number" className="input mt-1" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></label>{error && <p role="alert" className="text-sm text-rose-600">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>{label("Annuler", "إلغاء")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? label("Enregistrement…", "جارٍ الحفظ…") : label("Créer la facture", "إنشاء الفاتورة")}</Button></div></form></Modal>;
 }

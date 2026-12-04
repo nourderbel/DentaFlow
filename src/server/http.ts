@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { PoolConnection } from "mariadb";
 import { getSession, type SessionClaims } from "@/server/auth/session";
 import { getPool } from "@/server/db";
-import { canAccess, resolveRoutePermission, type AccessRequirement } from "@/server/auth/access-control";
+import { canAccess, getEffectiveUserId, resolveRoutePermission, type AccessRequirement } from "@/server/auth/access-control";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -33,14 +33,31 @@ export function withAuth<P = Record<string, never>>(
       const user = users[0] as { role: string; isActive: number | boolean } | undefined;
       if (!user || !Boolean(Number(user.isActive))) throw new HttpError(401, "Compte désactivé ou introuvable.");
       const session = { ...tokenSession, role: String(user.role).toUpperCase() };
+      if (session.role === "SUPER_ADMIN") throw new HttpError(403, "Le compte super-admin ne peut pas accéder aux API cabinet.");
       const permission = options.permission ?? resolveRoutePermission(new URL(request.url).pathname, request.method);
       if (!permission && options.roles && !options.roles.includes(session.role)) throw new HttpError(403, "Accès refusé.");
-      const allowed = permission
+      const pathname = new URL(request.url).pathname;
+      const isTeamAccountCreation = pathname === "/api/team" && request.method === "POST";
+      const allowed = isTeamAccountCreation
+        ? session.role !== "SECRETARY"
+        : permission
         ? "anyOf" in permission
           ? (await Promise.all(permission.anyOf.map((rule) => canAccess(session, rule)))).some(Boolean)
           : await canAccess(session, permission)
         : true;
       if (!allowed) throw new HttpError(403, "Vous ne disposez pas des droits nécessaires.");
+      const patientIdMatch = new URL(request.url).pathname.match(/^\/api\/patients\/(\d+)(?:\/|$)/);
+      if (patientIdMatch) {
+        const patientId = Number(patientIdMatch[1]);
+        const patientOwnerId = await getEffectiveUserId(session);
+        const patients = Number.isSafeInteger(patientId)
+          ? await getPool().query(
+            "SELECT id FROM patients WHERE id = ? AND tenant_id = ? AND created_by = ? LIMIT 1",
+            [patientId, session.tenantId, patientOwnerId],
+          )
+          : [];
+        if (!patients.length) throw new HttpError(404, "Patient introuvable.");
+      }
       return await handler(request, session, await context.params);
     } catch (error) {
       if (error instanceof HttpError) return NextResponse.json({ error: error.message }, { status: error.status });

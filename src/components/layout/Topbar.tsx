@@ -8,7 +8,7 @@ import { Icon } from "@/components/ui/Icon";
 import { NAV_GROUPS } from "./nav";
 import { NotificationCategory, notificationTitle, useNotifications } from "@/features/notifications/useNotifications";
 
-type Props = { userName: string; role: string; onMenuClick: () => void };
+type Props = { userName: string; role: string; roleCode: string; onMenuClick: () => void };
 type PatientSearchResult = {
   id: number;
   patientNumber: string;
@@ -26,7 +26,7 @@ function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "U";
 }
 
-export function Topbar({ userName, role, onMenuClick }: Props) {
+export function Topbar({ userName, role, roleCode, onMenuClick }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -198,6 +198,7 @@ export function Topbar({ userName, role, onMenuClick }: Props) {
           {profileOpen && (
             <div className="absolute right-0 top-11 z-30 w-56 rounded-xl border border-line bg-white p-2 shadow-lg">
               <div className="border-b border-line px-3 pb-2"><p className="text-sm font-semibold text-ink">{userName}</p><p className="text-sm text-slate-600">{role}</p></div>
+              {roleCode === "DENTIST" && <Link href="/account" onClick={() => setProfileOpen(false)} className="mt-1 flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Icon name="shield" size={16} /> {locale === "ar" ? "حسابي" : "Mon compte"}</Link>}
               <Link href="/settings" onClick={() => setProfileOpen(false)} className="mt-1 flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Icon name="settings" size={16} /> {t("topbar.profileSettings")}</Link>
               <Link href="/settings" onClick={() => setProfileOpen(false)} className="flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"><Icon name="shield" size={16} /> {t("topbar.permissions")}</Link>
               <button type="button" onClick={logout} className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-rose-700 hover:bg-rose-50"><Icon name="logout" size={16} /> {t("topbar.logout")}</button>

@@ -5,6 +5,7 @@ import { HttpError, withAuth, withTransaction, WRITE_ROLES } from "@/server/http
 import { nextDocumentNumber } from "@/server/numbering";
 import { getPool } from "@/server/db";
 import { decimalToMilli } from "@/server/modules/patients/treatment-finances";
+import { resolveDentalActs } from "@/server/modules/treatments/dental-act-catalog";
 
 const invoiceSchema = z.object({
   patientId: z.number().int().positive(),
@@ -69,6 +70,8 @@ export const POST = withAuth(
   async (request, session) => {
     const parsed = invoiceSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Facture invalide.");
+    const [description] = await resolveDentalActs(session.tenantId, [parsed.data.description]);
+    if (!description) throw new HttpError(400, "Choisissez un acte parmi les valeurs prédéfinies.");
     const totalMilli = decimalToMilli(parsed.data.amount);
     if (totalMilli <= 0) throw new HttpError(400, "Le montant de la facture doit être supérieur à zéro.");
 
@@ -90,7 +93,7 @@ export const POST = withAuth(
       await connection.query(
         `INSERT INTO invoice_items (tenant_id, invoice_id, description, quantity, unit_price_tnd)
          VALUES (?, ?, ?, 1, ?)`,
-        [session.tenantId, result.insertId, parsed.data.description, parsed.data.amount],
+        [session.tenantId, result.insertId, description, parsed.data.amount],
       );
       await audit(connection, session.tenantId, session.userId, "CREATE", "invoice", result.insertId, {
         invoice_number: number,
@@ -118,7 +121,7 @@ export const POST = withAuth(
         patientNationalId: null,
         subtotal: totalMilli / 1000,
         quoteId: null,
-        items: [{ description: parsed.data.description, quantity: 1, unitPrice: totalMilli / 1000, discount: 0, tooth: null }],
+        items: [{ description, quantity: 1, unitPrice: totalMilli / 1000, discount: 0, tooth: null }],
         status: "Impayée",
       },
     }, { status: 201, headers: { "Cache-Control": "no-store" } });

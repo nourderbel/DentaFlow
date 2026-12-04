@@ -122,7 +122,7 @@ export function Topbar({ userName, role, roleCode, onMenuClick }: Props) {
       </button>
 
       <div className="hidden shrink-0 items-center gap-2 text-xs text-slate-400 md:flex">
-        <Link href="/" className="hover:text-accent">DentaClinic</Link>
+        <Link href="/dashboard" className="hover:text-accent">DentaClinic</Link>
         <Icon name="chevronRight" size={14} />
         <span className="font-semibold text-ink">{pageLabel}</span>
       </div>

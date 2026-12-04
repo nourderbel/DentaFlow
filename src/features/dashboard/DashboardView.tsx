@@ -10,9 +10,15 @@ import type { Appointment } from "@/features/agenda/types";
 import type { Practitioner } from "@/features/agenda/types";
 
 type DashboardReceivables = {
+  data: Array<{
+    id: number;
+    patientNumber: string;
+    firstName: string;
+    lastName: string;
+    balance: string | number;
+  }>;
   totalReceivable: string | number;
   debtorCount: number;
-  activePatientCount: number;
 };
 
 function todayValue() {
@@ -20,26 +26,36 @@ function todayValue() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+function dateOffset(days: number) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 function activityRange() {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const value = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  return { from: value(start), to: value(end) };
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return { from: value(start), to: value(monthEnd > tomorrow ? monthEnd : tomorrow) };
 }
 
 export function DashboardView({ userName }: { userName: string }) {
   const { t, locale } = useI18n();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [selectedPractitionerId, setSelectedPractitionerId] = useState("all");
   const [receivables, setReceivables] = useState<DashboardReceivables>({
+    data: [],
     totalReceivable: 0,
     debtorCount: 0,
-    activePatientCount: 0,
   });
   const [practitioners, setPractitioners] = useState<Practitioner[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const today = todayValue();
+  const tomorrow = dateOffset(1);
+  const lastWeek = dateOffset(-7);
   const range = activityRange();
 
   useEffect(() => {
@@ -69,11 +85,25 @@ export function DashboardView({ userName }: { userName: string }) {
     return () => { active = false; };
   }, [range.from, range.to]);
 
-  const todayAppointments = appointments.filter((item) => item.date === today);
+  const selectedPractitioner = selectedPractitionerId === "all"
+    ? null
+    : practitioners.find((practitioner) => String(practitioner.id) === selectedPractitionerId) ?? null;
+  const filteredAppointments = selectedPractitioner
+    ? appointments.filter((item) => item.dentistId === selectedPractitioner.id)
+    : appointments;
+  const todayAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === today);
+  const tomorrowAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === tomorrow);
   const pending = todayAppointments.filter((item) => ["PENDING", "PLANNED", "CONFIRMED"].includes(item.status));
   const completed = todayAppointments.filter((item) => item.status === "COMPLETED").length;
   const cancelled = todayAppointments.filter((item) => item.status === "CANCELLED" || item.status === "NO_SHOW").length;
-  const practitionerStats = practitioners.map((practitioner) => {
+  const recentNoShows = filteredAppointments.filter((item) =>
+    item.status === "NO_SHOW" && item.date.slice(0, 10) < today &&
+    item.date.slice(0, 10) >= lastWeek,
+  );
+  const patientCount = new Set(filteredAppointments.map((item) => item.patientId)).size;
+  const practitionerStats = practitioners.filter((practitioner) =>
+    selectedPractitionerId === "all" || String(practitioner.id) === selectedPractitionerId,
+  ).map((practitioner) => {
     const doctorAppointments = todayAppointments.filter((appointment) => appointment.dentistId === practitioner.id);
     const waiting = doctorAppointments.filter((appointment) => ["PENDING", "PLANNED", "CONFIRMED", "ARRIVED"].includes(appointment.status));
     const inProgress = doctorAppointments.filter((appointment) => appointment.status === "IN_CONSULTATION");
@@ -98,34 +128,58 @@ export function DashboardView({ userName }: { userName: string }) {
       return {
         key,
         label: new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : "fr-FR", { month: "short" }).format(month),
-        count: appointments.filter((item) => item.date.startsWith(key)).length,
+        count: appointments.filter((item) =>
+          item.date.startsWith(key) && (selectedPractitionerId === "all" || item.dentistId === Number(selectedPractitionerId)),
+        ).length,
       };
     });
-  }, [appointments, locale]);
+  }, [appointments, locale, selectedPractitionerId]);
   const maxTrend = Math.max(...monthlyTrend.map((item) => item.count));
   const dateLabel = new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : "fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-xs font-medium capitalize text-slate-400">{dateLabel}</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">{locale === "ar" ? `مرحباً، ${userName}` : `Bonjour, ${userName}`}</h1>
-        <p className="mt-1 text-sm text-slate-500">{t("dashboard.subtitle")}</p>
-      </div>
+      <section className="relative overflow-hidden rounded-2xl border border-accent/15 bg-linear-to-br from-white via-violet-50/70 to-sky-50/70 p-5 shadow-sm md:p-7">
+        <div className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-accent/10 blur-3xl" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div>
+            <p className="text-xs font-medium capitalize text-slate-400">{dateLabel}</p>
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink md:text-3xl">{locale === "ar" ? `مرحباً، ${userName}` : `Bonjour, ${userName}`}</h1>
+            <p className="mt-2 max-w-xl text-sm text-slate-500">{t("dashboard.subtitle")}</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            {practitioners.length > 1 && <label className="text-xs font-semibold text-slate-600">
+              {locale === "ar" ? "الطبيب" : "Médecin"}
+              <select value={selectedPractitionerId} onChange={(event) => setSelectedPractitionerId(event.target.value)} className="mt-1 block min-h-10 min-w-48 rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent">
+                <option value="all">{locale === "ar" ? "جميع الأطباء" : "Tous les médecins"}</option>
+                {practitioners.map((practitioner) => <option key={practitioner.id} value={practitioner.id}>{practitioner.name}</option>)}
+              </select>
+            </label>}
+            <Link href="/agenda" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-sm font-semibold text-white transition hover:brightness-105">
+              <Icon name="plus" size={15} />{locale === "ar" ? "موعد جديد" : "Nouveau rendez-vous"}
+            </Link>
+            <Link href="/patients" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-semibold text-slate-600 transition hover:border-accent hover:text-accent">
+              <Icon name="patients" size={15} />{locale === "ar" ? "المرضى" : "Patients"}
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {error && <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-600">{error}</p>}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <Metric icon="calendar" label={locale === "ar" ? "مواعيد اليوم" : "Rendez-vous aujourd'hui"} value={loading ? "—" : String(todayAppointments.length)} detail={`${completed} ${locale === "ar" ? "مكتمل" : "terminé(s)"}`} tone="violet" />
         <Metric icon="patients" label={locale === "ar" ? "المرضى المنتظرون" : "Patients attendus"} value={loading ? "—" : String(pending.length)} detail={pending[0] ? `${pending[0].time} · ${pending[0].patientName}` : t("common.none")} tone="green" />
-        <Metric icon="creditCard" label={locale === "ar" ? "المرضى المسجلون" : "Patients enregistrés"} value={loading ? "—" : String(receivables.activePatientCount)} detail={locale === "ar" ? "ملفات نشطة" : "dossiers actifs"} tone="amber" />
-        <Metric icon="file" label={locale === "ar" ? "المبالغ المستحقة" : "Créances patients"} value={loading ? "—" : formatMoney(totalReceivable)} detail={`${receivables.debtorCount} ${locale === "ar" ? "مرضى معنيون" : "patients concernés"}`} tone="rose" />
+        <Metric icon="calendarClock" label={locale === "ar" ? "مواعيد الغد" : "Rendez-vous demain"} value={loading ? "—" : String(tomorrowAppointments.length)} detail={formatDate(tomorrow, undefined, locale)} tone="amber" />
+        <Metric icon="patients" label={locale === "ar" ? "مرضى لديهم موعد خلال 12 شهراً" : "Patients avec RDV sur 12 mois"} value={loading ? "—" : String(patientCount)} detail={selectedPractitioner?.name ?? (locale === "ar" ? "جميع الأطباء" : "Tous les médecins")} tone="blue" />
+        <Metric icon="file" label={locale === "ar" ? "المبالغ المستحقة" : "Créances accessibles"} value={loading ? "—" : formatMoney(totalReceivable)} detail={`${receivables.debtorCount} ${locale === "ar" ? "ملفات معنية" : "dossier(s) concerné(s)"}`} tone="rose" />
+        <Metric icon="bell" label={locale === "ar" ? "تذكيرات" : "Rappels à traiter"} value={loading ? "—" : String(recentNoShows.length)} detail={locale === "ar" ? "مواعيد فائتة خلال 7 أيام" : "Rendez-vous manqués sur 7 jours"} tone="rose" />
       </div>
 
       <p className="text-xs text-slate-500">
         {locale === "ar"
-          ? "المؤشرات أعلاه تعرض النشاط الإجمالي للعيادة. يمكن تصفية الرسم البياني أدناه حسب الطبيب."
-          : "Les indicateurs ci-dessus montrent l’activité globale du cabinet. La courbe ci-dessous peut être filtrée par médecin."}
+          ? "يؤثر اختيار الطبيب على المواعيد ومؤشرات النشاط. تبقى بيانات المرضى والديون ضمن صلاحيات الحساب الحالي."
+          : "Le filtre médecin s’applique aux rendez-vous et aux indicateurs d’activité. Les dossiers et créances restent limités aux droits du compte connecté."}
       </p>
 
       <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
@@ -144,9 +198,11 @@ export function DashboardView({ userName }: { userName: string }) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-bold text-ink">
-                {locale === "ar" ? "النشاط الإجمالي للعيادة" : "Activité globale du cabinet"}
+                {locale === "ar" ? "نشاط المواعيد" : "Activité des rendez-vous"}
               </h2>
-              <p className="mt-1 text-xs text-slate-400">{locale === "ar" ? "تطور المواعيد خلال آخر 12 شهرا" : "Évolution des rendez-vous sur les 12 derniers mois"}</p>
+              <p className="mt-1 text-xs text-slate-400">
+                {selectedPractitioner?.name ?? (locale === "ar" ? "العيادة كاملة" : "Cabinet complet")} · {locale === "ar" ? "آخر 12 شهراً" : "12 derniers mois"}
+              </p>
             </div>
             <span className="rounded-lg bg-accent/10 px-2.5 py-1.5 text-xs font-semibold text-accent">{locale === "ar" ? "12 شهرا" : "12 mois"}</span>
           </div>
@@ -158,34 +214,66 @@ export function DashboardView({ userName }: { userName: string }) {
           </div>
         </section>
 
-        <section className="rounded-2xl border border-line bg-white p-5 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-[0_12px_28px_rgba(108,92,231,0.10)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-          <div className="flex items-center justify-between"><div><h2 className="font-bold text-ink">{locale === "ar" ? "مواعيد اليوم" : "Arrivées du jour"}</h2><p className="mt-1 text-xs text-slate-400">{formatDate(today, undefined, locale)}</p></div><Link href="/agenda" className="text-xs font-semibold text-accent">{locale === "ar" ? "عرض الكل" : "Tout afficher"} ›</Link></div>
-          <div className="mt-5 space-y-3">
-            {loading ? <p className="text-sm text-slate-400">{t("common.loading")}</p> : todayAppointments.slice(0, 4).map((appointment) => <div key={appointment.id} className="flex items-center gap-3 border-b border-line pb-3 last:border-0"><span className="w-11 text-xs font-semibold text-slate-500">{appointment.time}</span><span className="h-8 w-1 rounded-full bg-accent" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-ink">{appointment.patientName}</p><p className="truncate text-[11px] text-slate-400">{appointment.type} · {appointment.dentistName}</p></div><span className="rounded-full bg-slate-50 px-2 py-1 text-[10px] text-slate-500">{appointment.chairId}</span></div>)}
-            {!loading && todayAppointments.length === 0 && <p className="py-8 text-center text-sm text-slate-400">{locale === "ar" ? "لا توجد مواعيد اليوم" : "Aucun rendez-vous aujourd'hui"}</p>}
+        <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div><h2 className="font-bold text-ink">{locale === "ar" ? "المواعيد القادمة" : "Prochains rendez-vous"}</h2><p className="mt-1 text-xs text-slate-400">{selectedPractitioner?.name ?? (locale === "ar" ? "جميع الأطباء" : "Tous les médecins")}</p></div>
+            <Link href="/agenda" className="text-xs font-semibold text-accent">{locale === "ar" ? "فتح الأجندة" : "Ouvrir l’agenda"} ›</Link>
+          </div>
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-slate-500">{locale === "ar" ? "اليوم" : "Aujourd’hui"} · {formatDate(today, undefined, locale)}</h3>
+              {loading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : todayAppointments.length === 0
+                ? <p className="py-3 text-sm text-slate-400">{locale === "ar" ? "لا توجد مواعيد اليوم." : "Aucun rendez-vous aujourd’hui."}</p>
+                : <div className="space-y-2">{todayAppointments.slice(0, 5).map((appointment) => <AppointmentRow key={appointment.id} appointment={appointment} />)}</div>}
+            </div>
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-slate-500">{locale === "ar" ? "غداً" : "Demain"} · {formatDate(tomorrow, undefined, locale)}</h3>
+              {loading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : tomorrowAppointments.length === 0
+                ? <p className="py-3 text-sm text-slate-400">{locale === "ar" ? "لا توجد مواعيد غداً." : "Aucun rendez-vous demain."}</p>
+                : <div className="space-y-2">{tomorrowAppointments.slice(0, 5).map((appointment) => <AppointmentRow key={appointment.id} appointment={appointment} />)}</div>}
+            </div>
           </div>
         </section>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(320px,0.9fr)]">
+      <div className="grid gap-5 xl:grid-cols-3">
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-[0_12px_28px_rgba(108,92,231,0.10)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-          <div className="flex items-center justify-between"><div><h2 className="font-bold text-ink">{locale === "ar" ? "ملخص اليوم" : "Résumé de la journée"}</h2><p className="mt-1 text-xs text-slate-400">{locale === "ar" ? "حالة مواعيد العيادة" : "État des rendez-vous du cabinet"}</p></div><Icon name="activity" size={18} className="text-accent" /></div>
+          <div className="flex items-center justify-between"><div><h2 className="font-bold text-ink">{locale === "ar" ? "ملخص اليوم" : "Résumé de la journée"}</h2><p className="mt-1 text-xs text-slate-400">{selectedPractitioner?.name ?? (locale === "ar" ? "حالة مواعيد العيادة" : "État des rendez-vous du cabinet")}</p></div><Icon name="activity" size={18} className="text-accent" /></div>
           <div className="mt-5 grid grid-cols-3 gap-3"><Summary label={locale === "ar" ? "مكتملة" : "Terminés"} value={completed} color="green" /><Summary label={locale === "ar" ? "ملغاة" : "Annulés"} value={cancelled} color="rose" /><Summary label={locale === "ar" ? "قيد الانتظار" : "En attente"} value={pending.length} color="amber" /></div>
         </section>
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-[0_12px_28px_rgba(108,92,231,0.10)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-          <div className="flex items-center justify-between"><h2 className="font-bold text-ink">{locale === "ar" ? "تنبيهات" : "À surveiller"}</h2><Icon name="bell" size={18} className="text-amber-500" /></div>
-          <div className="mt-4 space-y-3 text-sm"><Alert icon="creditCard" text={`${receivables.debtorCount} ${locale === "ar" ? "ملفات بها رصيد مستحق" : "patients avec une créance vérifiée"}`} /><Alert icon="clock" text={`${pending.length} ${locale === "ar" ? "مواعيد قادمة" : "rendez-vous à venir"}`} /><Alert icon="check" text={`${completed} ${locale === "ar" ? "مواعيد مكتملة اليوم" : "rendez-vous terminés aujourd'hui"}`} /></div>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold text-ink">{locale === "ar" ? "الديون المستحقة" : "Créances à suivre"}</h2><p className="mt-1 text-xs text-slate-400">{formatMoney(totalReceivable)} · {receivables.debtorCount} {locale === "ar" ? "ملفات" : "dossier(s)"}</p></div><Link href="/patients" className="text-xs font-semibold text-accent">{locale === "ar" ? "المرضى" : "Patients"} ›</Link></div>
+          <div className="mt-4 space-y-2">
+            {loading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : receivables.data.length === 0
+              ? <p className="py-3 text-sm text-slate-400">{locale === "ar" ? "لا توجد ديون مستحقة." : "Aucune créance à suivre."}</p>
+              : receivables.data.map((patient) => <Link key={patient.id} href={`/patients/${patient.id}`} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition hover:bg-amber-50/70">
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{patient.firstName} {patient.lastName}</span><span className="block text-[11px] text-slate-400">{patient.patientNumber}</span></span>
+                <span className="shrink-0 text-xs font-bold text-amber-700">{formatMoney(Number(patient.balance) || 0)}</span>
+              </Link>)}
+          </div>
+        </section>
+        <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold text-ink">{locale === "ar" ? "تذكيرات" : "Rappels à traiter"}</h2><p className="mt-1 text-xs text-slate-400">{locale === "ar" ? "مواعيد فائتة خلال 7 أيام" : "Rendez-vous manqués sur 7 jours"}</p></div><Icon name="bell" size={18} className="text-amber-500" /></div>
+          <div className="mt-4 space-y-2">
+            {loading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : recentNoShows.length === 0
+              ? <p className="py-3 text-sm text-slate-400">{locale === "ar" ? "لا توجد مواعيد فائتة للتذكير." : "Aucun rendez-vous manqué à rappeler."}</p>
+              : recentNoShows.slice(0, 5).map((appointment) => <Link key={appointment.id} href="/agenda" className="flex items-center justify-between gap-3 rounded-lg bg-rose-50/70 px-3 py-2">
+                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{appointment.patientName}</span><span className="block text-[11px] text-slate-400">{formatDate(appointment.date, undefined, locale)} · {appointment.dentistName}</span></span>
+                <span className="shrink-0 text-[10px] font-semibold text-rose-700">{locale === "ar" ? "غائب" : "Absent"}</span>
+              </Link>)}
+          </div>
         </section>
       </div>
     </div>
   );
 }
 
-function Metric({ icon, label, value, detail, tone }: { icon: string; label: string; value: string; detail: string; tone: "violet" | "green" | "amber" | "rose" }) {
+function Metric({ icon, label, value, detail, tone }: { icon: string; label: string; value: string; detail: string; tone: "violet" | "green" | "amber" | "blue" | "rose" }) {
   const toneClass = {
     violet: "bg-violet-50 text-violet-600",
     green: "bg-emerald-50 text-emerald-600",
     amber: "bg-amber-50 text-amber-600",
+    blue: "bg-sky-50 text-sky-600",
     rose: "bg-rose-50 text-rose-600",
   }[tone];
   return <div className="group rounded-2xl border border-line bg-white p-4 shadow-sm transition duration-200 ease-out hover:-translate-y-1 hover:border-accent/30 hover:shadow-[0_12px_28px_rgba(108,92,231,0.14)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"><div className="flex items-center justify-between"><p className="text-xs font-medium text-slate-500 transition-colors group-hover:text-accent">{label}</p><span className={`rounded-lg p-2 transition duration-200 group-hover:scale-110 ${toneClass} motion-reduce:transition-none motion-reduce:group-hover:scale-100`}><Icon name={icon} size={16} /></span></div><p className="mt-4 text-2xl font-bold text-ink">{value}</p><p className="mt-1 truncate text-[11px] text-slate-400">{detail}</p></div>;
@@ -207,6 +295,9 @@ function Summary({ label, value, color }: { label: string; value: number; color:
   return <div className="rounded-xl bg-slate-50 p-4 transition duration-200 hover:bg-white hover:shadow-sm motion-reduce:transition-none"><p className="text-2xl font-bold text-ink">{value}</p><p className={`mt-1 text-xs ${colorClass}`}>{label}</p></div>;
 }
 
-function Alert({ icon, text }: { icon: string; text: string }) {
-  return <div className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-2.5 transition duration-200 hover:bg-accent/5 hover:shadow-sm motion-reduce:transition-none"><Icon name={icon} size={15} className="text-accent" /><span className="text-xs text-slate-600">{text}</span></div>;
+function AppointmentRow({ appointment }: { appointment: Appointment }) {
+  return <Link href={`/agenda?appointmentId=${appointment.id}`} className="flex items-center gap-2 rounded-lg border border-line/70 bg-slate-50/60 px-2.5 py-2 transition hover:border-accent/30 hover:bg-accent/5">
+    <span className="min-w-10 rounded-md bg-accent/10 px-1.5 py-1 text-center text-[11px] font-bold text-accent">{appointment.time}</span>
+    <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold text-ink">{appointment.patientName}</span><span className="block truncate text-[10px] text-slate-400">{appointment.type}{appointment.dentistName ? ` · ${appointment.dentistName}` : ""}</span></span>
+  </Link>;
 }

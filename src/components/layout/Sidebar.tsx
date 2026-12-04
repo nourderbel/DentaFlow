@@ -40,9 +40,9 @@ export function Sidebar({ open, onClose, roleCode }: { open: boolean; onClose: (
         }`}
       >
         <Link
-          href="/"
+          href="/dashboard"
           onClick={onClose}
-          aria-label="DentaClinic - Accueil"
+          aria-label="DentaClinic - Tableau de bord"
           className="mb-6 flex items-center gap-2 rounded-lg px-3 text-xl font-bold text-ink transition hover:opacity-80"
         >
           <Image src="/dentaclinic-icon.svg" alt="" aria-hidden="true" width={36} height={36} className="h-9 w-9 rounded-xl" priority />

@@ -7,7 +7,6 @@ export type Locale = "fr" | "ar";
 const translations: Record<Locale, Record<string, string>> = {
   fr: {
     "nav.cabinet": "Cabinet",
-    "nav.home": "Accueil",
     "nav.dashboard": "Tableau de bord",
     "nav.agenda": "Agenda",
     "nav.patients": "Patients",
@@ -140,7 +139,6 @@ const translations: Record<Locale, Record<string, string>> = {
   },
   ar: {
     "nav.cabinet": "العيادة",
-    "nav.home": "الرئيسية",
     "nav.dashboard": "لوحة التحكم",
     "nav.agenda": "المواعيد",
     "nav.patients": "المرضى",

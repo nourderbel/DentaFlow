@@ -23,7 +23,7 @@ export default function LoginPage() {
       body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
     });
     if (response.ok) {
-      router.push("/");
+      router.push("/dashboard");
       router.refresh();
       return;
     }

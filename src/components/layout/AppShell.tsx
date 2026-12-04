@@ -19,7 +19,7 @@ export function AppShell({ userName, role, roleCode, children }: Props) {
       router.back();
       return;
     }
-    router.push("/");
+    router.push("/dashboard");
   }
 
   return (

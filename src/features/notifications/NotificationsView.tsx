@@ -15,11 +15,20 @@ const categoryCopy: Record<NotificationCategory, { fr: string; ar: string; icon:
 export function NotificationsView() {
   const { locale } = useI18n();
   const label = (fr: string, ar: string) => locale === "ar" ? ar : fr;
-  const { notifications, loading, error, refresh, markRead, unreadCount } = useNotifications();
-  const [filter, setFilter] = useState<"all" | "active" | "history">("all");
+  const { notifications, loading, clearing, error, refresh, markRead, clearAll, unreadCount } = useNotifications();
+  const [filter, setFilter] = useState<"all" | "unread" | "active" | "history">("all");
   const visibleNotifications = notifications.filter((item) =>
-    filter === "all" || (filter === "active" ? item.active : !item.active),
+    filter === "all" || (filter === "unread" ? !item.read : filter === "active" ? item.active : !item.active),
   );
+
+  async function clearNotifications() {
+    if (!notifications.length) return;
+    const confirmed = window.confirm(label(
+      "Effacer toutes les notifications de votre liste ?",
+      "هل تريد حذف جميع الإشعارات من قائمتك؟",
+    ));
+    if (confirmed) await clearAll();
+  }
 
   return <main className="mx-auto max-w-5xl space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4">
@@ -27,12 +36,15 @@ export function NotificationsView() {
         <h1 className="text-2xl font-bold tracking-tight text-ink">{label("Centre de notifications", "مركز الإشعارات")}</h1>
         <p className="mt-1 text-sm text-slate-500">{label(`${unreadCount} notification(s) non lue(s)`, `${unreadCount} إشعار غير مقروء`)}</p>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => void refresh()} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
           <Icon name="refresh" size={14} className="mr-1 inline" />{label("Actualiser", "تحديث")}
         </button>
         {unreadCount > 0 && <button type="button" onClick={() => void markRead(notifications.filter((item) => !item.read).map((item) => item.key))} className="rounded-lg bg-accent px-3 py-2 text-xs font-semibold text-white hover:opacity-90">
           {label("Tout marquer comme lu", "تحديد الكل كمقروء")}
+        </button>}
+        {notifications.length > 0 && <button type="button" onClick={() => void clearNotifications()} disabled={clearing} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+          {clearing ? label("Effacement…", "جارٍ الحذف…") : label("Tout effacer", "حذف الكل")}
         </button>}
       </div>
     </header>
@@ -42,12 +54,15 @@ export function NotificationsView() {
       <div className="flex flex-wrap gap-2 border-b border-line px-5 py-3">
         {([
           ["all", label("Toutes", "الكل")],
+          ["unread", `${label("Non lues", "غير مقروءة")} (${unreadCount})`],
           ["active", label("Actives", "النشطة")],
           ["history", label("Historique", "السجل")],
         ] as const).map(([value, text]) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${filter === value ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-50"}`}>{text}</button>)}
       </div>
       {loading ? <p className="px-5 py-12 text-center text-sm text-slate-500">{label("Chargement des notifications…", "جارٍ تحميل الإشعارات…")}</p>
-        : visibleNotifications.length === 0 ? <p className="px-5 py-12 text-center text-sm text-slate-500">{filter === "history"
+        : visibleNotifications.length === 0 ? <p className="px-5 py-12 text-center text-sm text-slate-500">{filter === "unread"
+          ? label("Aucune notification non lue.", "لا توجد إشعارات غير مقروءة.")
+          : filter === "history"
           ? label("Aucune notification dans l’historique.", "لا توجد إشعارات في السجل.")
           : filter === "active"
             ? label("Aucune notification active.", "لا توجد إشعارات نشطة.")

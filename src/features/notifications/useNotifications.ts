@@ -29,6 +29,7 @@ export function notificationTitle(item: NotificationItem, locale: "fr" | "ar") {
 export function useNotifications() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState("");
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -58,12 +59,17 @@ export function useNotifications() {
     function refreshWhenVisible() {
       if (document.visibilityState === "visible") void refresh();
     }
+    function refreshAfterNotificationChange() {
+      void refresh();
+    }
     document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("dentaclinic:notifications-refresh", refreshAfterNotificationChange);
     return () => {
       controller.abort();
       window.clearTimeout(initialRefresh);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("dentaclinic:notifications-refresh", refreshAfterNotificationChange);
     };
   }, [refresh]);
 
@@ -87,12 +93,32 @@ export function useNotifications() {
     }
   }, [notifications]);
 
+  const clearAll = useCallback(async () => {
+    setClearing(true);
+    try {
+      const response = await fetch("/api/notifications", { method: "DELETE" });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Impossible d’effacer les notifications.");
+      setNotifications([]);
+      setError("");
+      window.dispatchEvent(new Event("dentaclinic:notifications-refresh"));
+      return true;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Impossible d’effacer les notifications.");
+      return false;
+    } finally {
+      setClearing(false);
+    }
+  }, []);
+
   return {
     notifications,
     loading,
+    clearing,
     error,
     refresh: () => refresh(),
     markRead,
+    clearAll,
     unreadCount: notifications.reduce((count, item) => count + Number(!item.read), 0),
   };
 }

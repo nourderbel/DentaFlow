@@ -36,11 +36,15 @@ export function Topbar({ userName, role, roleCode, onMenuClick }: Props) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationFilter, setNotificationFilter] = useState<"all" | "unread">("all");
   const { locale, setLocale, t } = useI18n();
   const profileRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const notificationsRef = useRef<HTMLDivElement>(null);
-  const { notifications, loading: notificationsLoading, error: notificationsError, markRead, unreadCount } = useNotifications();
+  const { notifications, loading: notificationsLoading, clearing: notificationsClearing, error: notificationsError, markRead, clearAll, unreadCount } = useNotifications();
+  const visibleNotifications = notifications
+    .filter((item) => notificationFilter === "all" || !item.read)
+    .slice(0, 10);
   // Les entrées du sidebar sont la source unique des routes et de leurs traductions.
   // Le tri par longueur garantit que les sous-routes comme /patients/12 utilisent
   // le libellé « Patients » plutôt qu'une correspondance plus générale.
@@ -101,6 +105,14 @@ export function Topbar({ userName, role, roleCode, onMenuClick }: Props) {
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     goToSearchResults();
+  }
+
+  async function clearNotifications() {
+    if (!notifications.length) return;
+    const confirmed = window.confirm(locale === "ar"
+      ? "هل تريد حذف جميع الإشعارات من قائمتك؟"
+      : "Effacer toutes les notifications de votre liste ?");
+    if (confirmed) await clearAll();
   }
 
   return (
@@ -166,13 +178,28 @@ export function Topbar({ userName, role, roleCode, onMenuClick }: Props) {
           {notificationsOpen && <div className="absolute right-0 top-11 z-40 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-line px-4 py-3">
               <div><p className="text-sm font-semibold text-ink">{locale === "ar" ? "الإشعارات" : "Notifications"}</p><p className="text-xs text-slate-600">{locale === "ar" ? `${unreadCount} غير مقروء` : `${unreadCount} non lue(s)`}</p></div>
-              {unreadCount > 0 && <button type="button" onClick={() => void markRead(notifications.filter((item) => !item.read).map((item) => item.key))} className="text-xs font-semibold text-accent">{locale === "ar" ? "تحديد الكل كمقروء" : "Tout lire"}</button>}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2">
+              <button type="button" onClick={() => setNotificationFilter("all")} className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${notificationFilter === "all" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-50"}`}>
+                {locale === "ar" ? "الكل" : "Toutes"}
+              </button>
+              <button type="button" onClick={() => setNotificationFilter("unread")} className={`rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${notificationFilter === "unread" ? "bg-violet-100 text-violet-700" : "text-slate-500 hover:bg-slate-50"}`}>
+                {locale === "ar" ? `غير مقروءة (${unreadCount})` : `Non lues (${unreadCount})`}
+              </button>
+              {unreadCount > 0 && <button type="button" onClick={() => void markRead(notifications.filter((item) => !item.read).map((item) => item.key))} className="ml-auto rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-accent hover:bg-violet-50">
+                {locale === "ar" ? "تحديد الكل كمقروء" : "Tout marquer lu"}
+              </button>}
+              {notifications.length > 0 && <button type="button" onClick={() => void clearNotifications()} disabled={notificationsClearing} className="rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                {notificationsClearing ? (locale === "ar" ? "جارٍ الحذف…" : "Effacement…") : (locale === "ar" ? "حذف الكل" : "Tout effacer")}
+              </button>}
             </div>
             {notificationsError && <p role="alert" className="px-4 py-3 text-xs text-rose-600">{notificationsError}</p>}
             {notificationsLoading && notifications.length === 0 ? <p className="px-4 py-6 text-center text-xs text-slate-500">{t("common.loading")}</p>
-              : notifications.length === 0 ? <p className="px-4 py-6 text-center text-xs text-slate-500">{locale === "ar" ? "لا توجد إشعارات نشطة." : "Aucune notification active."}</p>
+              : visibleNotifications.length === 0 ? <p className="px-4 py-6 text-center text-xs text-slate-500">{notificationFilter === "unread"
+                ? (locale === "ar" ? "لا توجد إشعارات غير مقروءة." : "Aucune notification non lue.")
+                : (locale === "ar" ? "لا توجد إشعارات نشطة." : "Aucune notification active.")}</p>
                 : <ul className="max-h-96 overflow-y-auto">
-                  {notifications.slice(0, 10).map((item) => {
+                  {visibleNotifications.map((item) => {
                     const category = notificationCategoryCopy[item.category];
                     return <li key={item.key}>
                       <Link href={item.href} onClick={async (event) => { if (!await markRead([item.key])) event.preventDefault(); else setNotificationsOpen(false); }} className={`flex gap-3 border-b border-line px-4 py-3 hover:bg-slate-50 ${item.read ? "" : "bg-violet-50/40"}`}>

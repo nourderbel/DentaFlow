@@ -110,7 +110,9 @@ export const GET = withAuth(async (_request, session) => {
          ON DUPLICATE KEY UPDATE
            category = VALUES(category), title = VALUES(title), description = VALUES(description),
            context = VALUES(context), href = VALUES(href), notification_date = VALUES(notification_date),
-           last_seen_at = CURRENT_TIMESTAMP(3), resolved_at = NULL`,
+           last_seen_at = CURRENT_TIMESTAMP(3),
+           dismissed_at = IF(resolved_at IS NOT NULL, NULL, dismissed_at),
+           resolved_at = NULL`,
         [session.tenantId, session.userId, notice.key, notice.category, notice.title,
           notice.description, notice.context, notice.href, notice.date || null],
       );
@@ -139,12 +141,14 @@ export const GET = withAuth(async (_request, session) => {
       `SELECT h.notification_key AS notificationKey, h.category, h.title, h.description,
               h.context, h.href, DATE_FORMAT(h.notification_date, '%Y-%m-%d') AS date,
               h.resolved_at AS resolvedAt,
+              h.dismissed_at AS dismissedAt,
               COALESCE(h.read_at, s.read_at) AS readAt
          FROM notification_history h
          LEFT JOIN notification_states s
            ON s.tenant_id = h.tenant_id AND s.user_id = h.user_id
           AND s.notification_key = h.notification_key
         WHERE h.tenant_id = ? AND h.user_id = ?
+          AND h.dismissed_at IS NULL
           AND h.category IN (${[...allowedCategories].map(() => "?").join(", ")})
         ORDER BY h.first_seen_at DESC, h.id DESC`,
       [session.tenantId, session.userId, ...allowedCategories],
@@ -159,6 +163,7 @@ export const GET = withAuth(async (_request, session) => {
     href: string;
     date: string;
     resolvedAt: Date | string | null;
+    dismissedAt: Date | string | null;
     readAt: Date | string | null;
   }>).map((item) => ({
     key: item.notificationKey,
@@ -202,4 +207,26 @@ export const PATCH = withAuth(
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   },
   { roles: WRITE_ROLES },
+);
+
+export const DELETE = withAuth(
+  async (_request, session) => {
+    await ensureNotificationSourceTables();
+    await getPool().query(
+      `UPDATE notification_history
+          SET dismissed_at = COALESCE(dismissed_at, CURRENT_TIMESTAMP(3))
+        WHERE tenant_id = ? AND user_id = ?`,
+      [session.tenantId, session.userId],
+    );
+    return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  },
+  {
+    permission: {
+      anyOf: [
+        { module: "agenda", action: "view" },
+        { module: "stock", action: "view" },
+        { module: "laboratory", action: "view" },
+      ],
+    },
+  },
 );

@@ -53,6 +53,10 @@ function activityRange() {
   return { from: value(start), to: value(monthEnd > tomorrow ? monthEnd : tomorrow) };
 }
 
+function isPendingAppointment(appointment: Appointment) {
+  return appointment.status === "PENDING" || appointment.status === "CONFIRMED";
+}
+
 export function DashboardView({ userName }: { userName: string }) {
   const { t, locale } = useI18n();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -127,6 +131,7 @@ export function DashboardView({ userName }: { userName: string }) {
     ? appointments.filter((item) => item.dentistId === selectedPractitioner.id)
     : appointments;
   const todayAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === today);
+  const pending = todayAppointments.filter(isPendingAppointment);
   const tomorrowAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === tomorrow);
   const completed = todayAppointments.filter((item) => item.status === "COMPLETED").length;
   const cancelled = todayAppointments.filter((item) => item.status === "CANCELLED" || item.status === "NO_SHOW").length;
@@ -139,6 +144,7 @@ export function DashboardView({ userName }: { userName: string }) {
     selectedPractitionerId === "all" || String(practitioner.id) === selectedPractitionerId,
   ).map((practitioner) => {
     const doctorAppointments = todayAppointments.filter((appointment) => appointment.dentistId === practitioner.id);
+    const waiting = doctorAppointments.filter(isPendingAppointment);
     const inProgress = doctorAppointments.filter((appointment) => appointment.status === "IN_CONSULTATION");
     const completedForDoctor = doctorAppointments.filter((appointment) => appointment.status === "COMPLETED");
     const cancelledForDoctor = doctorAppointments.filter((appointment) => appointment.status === "CANCELLED" || appointment.status === "NO_SHOW");

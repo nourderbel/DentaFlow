@@ -276,7 +276,7 @@ export function PatientConsultationsView({ patient }: { patient: PatientDetail }
           <Link href={`/patients/${patient.id}`} className="mb-2 inline-flex items-center gap-1 text-xs font-semibold text-accent">
             ← Retour au dossier patient
           </Link>
-          <h1 className="text-2xl font-bold text-ink">Consultations</h1>
+          <h1 className="text-2xl font-bold text-ink">Historique des consultations</h1>
           <p className="mt-1 text-sm text-slate-500">{patient.firstName} {patient.lastName} · {patient.patientNumber}</p>
         </div>
         <div className="flex gap-2">

@@ -13,9 +13,12 @@ export async function listPatients(session: SessionClaims, search: string, archi
   return repo.listPatients(session.tenantId, search.trim(), ownerUserId, archived);
 }
 
-export async function listReceivables(session: SessionClaims) {
+export async function listReceivables(session: SessionClaims, practitionerId?: number) {
   await ensureTreatmentFinanceTables();
-  const patientOwnerId = await getEffectiveUserId(session);
+  if (practitionerId !== undefined && !(await repo.isActiveDentist(session.tenantId, practitionerId))) {
+    throw new HttpError(404, "Praticien introuvable.");
+  }
+  const patientOwnerId = practitionerId ?? await getEffectiveUserId(session);
   const [rows, activePatientCount] = await Promise.all([
     repo.listReceivables(session.tenantId, patientOwnerId),
     repo.countActivePatients(session.tenantId, patientOwnerId),
@@ -32,6 +35,7 @@ export async function listReceivables(session: SessionClaims) {
     totalReceivable: firstRow?.totalReceivable ?? 0,
     debtorCount: firstRow?.debtorCount ?? 0,
     activePatientCount,
+    canOpenPatients: practitionerId === undefined || practitionerId === patientOwnerId,
   };
 }
 

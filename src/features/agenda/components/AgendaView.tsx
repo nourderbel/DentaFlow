@@ -16,6 +16,7 @@ import type { RescheduleHistoryItem } from "../api";
 import type {
   Appointment,
   AppointmentFormValues,
+  AppointmentRecordStatus,
   AppointmentStatus,
   Patient,
   Practitioner,
@@ -32,7 +33,6 @@ type AgendaViewMode = "day" | "week" | "month" | "list";
 
 const STATUS_LABELS: Record<AppointmentStatus, string> = {
   PENDING: "En attente",
-  CONFIRMED: "Confirmé",
   ARRIVED: "Arrivé",
   IN_CONSULTATION: "En consultation",
   COMPLETED: "Terminé",
@@ -42,7 +42,6 @@ const STATUS_LABELS: Record<AppointmentStatus, string> = {
 
 const STATUS_ACTIONS: AppointmentStatus[] = [
   "PENDING",
-  "CONFIRMED",
   "ARRIVED",
   "IN_CONSULTATION",
   "COMPLETED",
@@ -75,7 +74,6 @@ const APPOINTMENT_TYPES = [
   "Greffe gingivale",
   "Comblement",
   "Traitement parodontal",
-  "Consultation pédiatrique",
   "Pose de facette",
   "Inlay / Onlay",
   "Pose d'attelle",
@@ -121,9 +119,6 @@ function statusClass(status: AppointmentStatus) {
     case "PENDING":
       return "border border-[#dfe9ff] bg-[#edf5ff] text-[#2d5fcb]";
 
-    case "CONFIRMED":
-      return "border border-[#d8f6e3] bg-[#ebfff2] text-[#1f8b5a]";
-
     case "ARRIVED":
       return "border border-[#fbe7ba] bg-[#fff9e8] text-[#a76507]";
 
@@ -139,6 +134,10 @@ function statusClass(status: AppointmentStatus) {
     default:
       return "border border-[#dfeaed] bg-[#edf7ff] text-[#1873ae]";
   }
+}
+
+function displayStatus(status: AppointmentRecordStatus): AppointmentStatus {
+  return status === "CONFIRMED" ? "PENDING" : status;
 }
 
 function statusStyle(status: AppointmentStatus, colors: Record<AppointmentStatus, string>) {
@@ -176,6 +175,7 @@ export default function AgendaView() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [editTarget, setEditTarget] = useState<Appointment | null>(null);
   const [detailTarget, setDetailTarget] = useState<Appointment | null>(null);
+  const [followUpTarget, setFollowUpTarget] = useState<Appointment | null>(null);
   const [practitionerQuery, setPractitionerQuery] = useState("");
   const [appointmentTypeQuery, setAppointmentTypeQuery] = useState("");
   const [notificationAppointmentId, setNotificationAppointmentId] = useState<number | null>(null);
@@ -284,7 +284,7 @@ export default function AgendaView() {
     ) as Record<AppointmentStatus, number>;
 
     for (const appointment of daySummaryAppointments) {
-      counts[appointment.status] += 1;
+      counts[displayStatus(appointment.status)] += 1;
     }
 
     return counts;
@@ -305,7 +305,7 @@ export default function AgendaView() {
   const pendingAppointments = useMemo(
     () =>
       filteredAppointments
-        .filter((appointment) => appointment.status === "PENDING")
+        .filter((appointment) => displayStatus(appointment.status) === "PENDING")
         .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
         ,
     [filteredAppointments],
@@ -446,6 +446,7 @@ export default function AgendaView() {
     const nextDate = date || new Date();
     const safeDate = formatDate(nextDate);
 
+    setFollowUpTarget(null);
     setForm({
       patientId: "",
       dentistId: "",
@@ -482,6 +483,7 @@ export default function AgendaView() {
 
   function openEditModal(appointment: Appointment) {
     setDetailTarget(null);
+    setFollowUpTarget(null);
     setEditTarget(appointment);
     const selectedPractitioner = practitioners.find((practitioner) => practitioner.id === appointment.dentistId);
     setForm({
@@ -523,6 +525,7 @@ export default function AgendaView() {
       }
       setModalOpen(false);
       setEditTarget(null);
+      setFollowUpTarget(null);
       await loadData();
     } catch (err) {
       setError(
@@ -553,8 +556,39 @@ export default function AgendaView() {
   async function changeDetailStatus(status: AppointmentStatus) {
     if (!detailTarget) return;
 
-    const updated = await changeStatus(detailTarget, status);
-    if (updated) setDetailTarget(null);
+    const appointment = detailTarget;
+    const shouldScheduleFollowUp = status === "COMPLETED" && appointment.status !== "COMPLETED";
+    const updated = await changeStatus(appointment, status);
+    if (!updated) return;
+    setDetailTarget(null);
+    if (shouldScheduleFollowUp) openFollowUpModal(appointment);
+  }
+
+  function openFollowUpModal(appointment: Appointment) {
+    const baseDate = appointment.date >= minDate
+      ? new Date(`${appointment.date}T00:00:00`)
+      : new Date();
+    const nextDate = formatDate(addDays(baseDate, 1));
+    const nextType = (APPOINTMENT_TYPES as readonly string[]).includes(appointment.type)
+      ? appointment.type
+      : "Contrôle";
+
+    setDetailTarget(null);
+    setEditTarget(null);
+    setFollowUpTarget(appointment);
+    setForm({
+      patientId: String(appointment.patientId),
+      dentistId: String(appointment.dentistId),
+      chairId: appointment.chairId,
+      date: nextDate,
+      time: appointment.time,
+      durationMinutes: String(appointment.durationMinutes),
+      type: nextType,
+      notes: "",
+    });
+    setPractitionerQuery(appointment.dentistName);
+    setAppointmentTypeQuery(nextType);
+    setModalOpen(true);
   }
 
   function openRescheduleModal(appointment: Appointment) {
@@ -844,8 +878,8 @@ export default function AgendaView() {
                                   setDetailTarget(appointment);
                                 }
                               }}
-                              className={`mb-1.5 cursor-pointer rounded-xl border p-2 text-[11px] shadow-sm transition hover:brightness-[0.98] ${statusClass(appointment.status)}`}
-                              style={statusStyle(appointment.status, appointmentStatusColors)}
+                              className={`mb-1.5 cursor-pointer rounded-xl border p-2 text-[11px] shadow-sm transition hover:brightness-[0.98] ${statusClass(displayStatus(appointment.status))}`}
+                              style={statusStyle(displayStatus(appointment.status), appointmentStatusColors)}
                             >
                               <div className="flex items-start justify-between gap-1">
                                 <div className="font-semibold leading-tight">
@@ -911,9 +945,9 @@ export default function AgendaView() {
                               setDetailTarget(appointment);
                             }}
                             className={`block w-full truncate rounded-lg border px-2 py-1.5 text-left text-[11px] font-medium ${statusClass(
-                              appointment.status,
+                              displayStatus(appointment.status),
                             )}`}
-                            style={statusStyle(appointment.status, appointmentStatusColors)}
+                            style={statusStyle(displayStatus(appointment.status), appointmentStatusColors)}
                           >
                             {appointment.time} · {appointment.patientName || "Patient"}
                           </button>
@@ -948,7 +982,7 @@ export default function AgendaView() {
                       className="flex w-full flex-col gap-3 px-5 py-4 text-left transition hover:bg-slate-50 md:flex-row md:items-center md:justify-between"
                     >
                       <div className="flex items-center gap-3">
-                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: appointmentStatusColors[appointment.status] }} />
+                        <span className="h-3 w-3 rounded-full" style={{ backgroundColor: appointmentStatusColors[displayStatus(appointment.status)] }} />
                         <div>
                           <div className="font-semibold text-slate-800">
                             {appointment.patientName || "Patient"}
@@ -995,7 +1029,7 @@ export default function AgendaView() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-2 rounded-full bg-[#ede9fe] px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#6b5ce7]">
-                        {STATUS_LABELS[appointment.status]}
+                        {STATUS_LABELS[displayStatus(appointment.status)]}
                       </span>
 
                       <button
@@ -1141,11 +1175,11 @@ export default function AgendaView() {
                       </h3>
                       <span
                         className={`rounded-full border px-3 py-1 text-xs font-semibold ${statusClass(
-                          detailTarget.status,
+                          displayStatus(detailTarget.status),
                         )}`}
-                        style={statusStyle(detailTarget.status, appointmentStatusColors)}
+                        style={statusStyle(displayStatus(detailTarget.status), appointmentStatusColors)}
                       >
-                        {STATUS_LABELS[detailTarget.status]}
+                        {STATUS_LABELS[displayStatus(detailTarget.status)]}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-slate-500">
@@ -1435,12 +1469,18 @@ export default function AgendaView() {
               <div className="mb-5 flex items-center justify-between">
                 <div>
                   <h2 className="text-xl font-semibold text-slate-800">
-                    {editTarget ? "Modifier le rendez-vous" : "Nouveau rendez-vous"}
+                    {editTarget
+                      ? "Modifier le rendez-vous"
+                      : followUpTarget
+                        ? "Planifier le prochain rendez-vous"
+                        : "Nouveau rendez-vous"}
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
                     {editTarget
                       ? "Modifier les informations sans créer un historique de report"
-                      : "Ajouter un rendez-vous à l&apos;agenda"}
+                      : followUpTarget
+                        ? `Le rendez-vous de ${followUpTarget.patientName} est terminé. Vérifiez la date et les informations du prochain rendez-vous.`
+                        : "Ajouter un rendez-vous à l'agenda"}
                   </p>
                 </div>
 
@@ -1449,6 +1489,7 @@ export default function AgendaView() {
                   onClick={() => {
                     setModalOpen(false);
                     setEditTarget(null);
+                    setFollowUpTarget(null);
                   }}
                   className="text-2xl text-slate-400 transition hover:text-slate-600"
                 >
@@ -1457,18 +1498,25 @@ export default function AgendaView() {
               </div>
 
               <form onSubmit={handleCreate} className="space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                    Patient <span className="text-rose-500">*</span>
-                  </label>
+                {followUpTarget ? (
+                  <div className="rounded-xl border border-[#dfe7f2] bg-[#f8fafc] px-3 py-2.5">
+                    <p className="text-sm font-medium text-slate-500">Patient</p>
+                    <p className="mt-1 text-sm font-semibold text-slate-800">{followUpTarget.patientName}</p>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                      Patient <span className="text-rose-500">*</span>
+                    </label>
 
-                  <PatientCombobox
-                    patients={patients}
-                    selectedPatientId={form.patientId}
-                    onSelectPatient={(patientId) => setForm({ ...form, patientId })}
-                    onNewPatientClick={() => setPatientModalOpen(true)}
-                  />
-                </div>
+                    <PatientCombobox
+                      patients={patients}
+                      selectedPatientId={form.patientId}
+                      onSelectPatient={(patientId) => setForm({ ...form, patientId })}
+                      onNewPatientClick={() => setPatientModalOpen(true)}
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="mb-1.5 block text-sm font-medium text-slate-700">
@@ -1602,11 +1650,15 @@ export default function AgendaView() {
                 </div>
 
                 <div className="flex justify-end gap-3 pt-2">
+                  {followUpTarget && error && (
+                    <p role="alert" className="me-auto self-center text-sm text-red-700">{error}</p>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setModalOpen(false);
                       setEditTarget(null);
+                      setFollowUpTarget(null);
                     }}
                     className="rounded-xl border border-[#dfe7f2] bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                   >
@@ -1617,7 +1669,11 @@ export default function AgendaView() {
                     type="submit"
                     className="rounded-xl bg-[#6b5ce7] px-4 py-2.5 text-sm font-semibold text-white transition hover:brightness-105"
                   >
-                    {editTarget ? "Enregistrer les modifications" : "Créer le rendez-vous"}
+                    {editTarget
+                      ? "Enregistrer les modifications"
+                      : followUpTarget
+                        ? "Planifier le prochain rendez-vous"
+                        : "Créer le rendez-vous"}
                   </button>
                 </div>
               </form>

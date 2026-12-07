@@ -86,6 +86,17 @@ export async function countActivePatients(tenantId: number, ownerUserId: number 
   return Number(rows[0]?.total ?? 0);
 }
 
+export async function isActiveDentist(tenantId: number, userId: number) {
+  const rows = await getPool().query(
+    `SELECT id FROM users
+      WHERE id = ? AND tenant_id = ? AND role = 'DENTIST'
+        AND is_active = 1 AND deleted_at IS NULL
+      LIMIT 1`,
+    [userId, tenantId],
+  );
+  return rows.length > 0;
+}
+
 export async function findPatient(tenantId: number, id: number, ownerUserId: number | null) {
   const rows = await getPool().query(
     `SELECT ${LIST_COLUMNS}, balance_tnd AS balance, address, profession, marital_status AS maritalStatus, emergency_contact AS emergencyContact,

@@ -14,6 +14,7 @@ import { useI18n } from "@/lib/i18n";
 import { archivePatient, createPatientPrescription, fetchPatientPrescriptions, type PatientPrescription } from "../api";
 import type { PatientDetail } from "../types";
 import { PatientForm } from "./PatientForm";
+import { MedicalCertificateSection } from "./MedicalCertificateSection";
 
 function Info({ label, value }: { label: string; value: ReactNode }) {
   return (
@@ -297,7 +298,7 @@ type FinanceDetails = {
   priceHistory: Array<{ id: number; oldAmount: string | number; newAmount: string | number; reason: string; changedBy: number; changedByName: string | null; changedAt: string }>;
 };
 type PractitionerOption = { id: number; name: string };
-type AppointmentStatus = "PENDING" | "CONFIRMED" | "ARRIVED" | "IN_CONSULTATION" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
+type AppointmentStatus = "PENDING" | "ARRIVED" | "IN_CONSULTATION" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
 type LeftPatientBlock = "medical" | "consultations" | "odontogram" | "documents" | "audio" | "treatment";
 const DEFAULT_LEFT_PATIENT_BLOCKS: LeftPatientBlock[] = ["medical", "consultations", "odontogram", "treatment"];
 
@@ -994,6 +995,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
           <ActionButton icon={<Icon name="edit" size={14} />} onClick={() => setEditing(true)}>{t("common.edit")}</ActionButton>
           <ActionButton icon={<Icon name="calendar" size={14} />} onClick={openAppointmentForm}>{t("patient.appointment")}</ActionButton>
           <ActionButton icon={<Icon name="file" size={14} />} onClick={openPrescriptionForm}>Ordonnance</ActionButton>
+          <MedicalCertificateSection patient={p} practitionerName={prescription.practitioner} onSuccess={setSuccess} />
           {canArchive && <Button variant="danger" className="px-3 py-2 text-sm" onClick={archive}>{t("patient.archive")}</Button>}
         </div>
       </div>
@@ -1512,7 +1514,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                 Statut
                 <select className={patientFormControlClass} value={appointmentForm.status} onChange={(event) => setAppointmentForm((current) => ({ ...current, status: event.target.value as AppointmentStatus }))}>
                   <option value="PENDING">En attente</option>
-                  <option value="CONFIRMED">Confirmé</option>
                   <option value="ARRIVED">Arrivé</option>
                   <option value="IN_CONSULTATION">En consultation</option>
                   <option value="COMPLETED">Terminé</option>

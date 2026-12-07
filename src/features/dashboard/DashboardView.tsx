@@ -19,6 +19,18 @@ type DashboardReceivables = {
   }>;
   totalReceivable: string | number;
   debtorCount: number;
+  canOpenPatients: boolean;
+};
+
+type DashboardReceivablesState =
+  | { practitionerId: string; status: "loading" | "error" }
+  | { practitionerId: string; status: "loaded"; data: DashboardReceivables };
+
+const EMPTY_RECEIVABLES: DashboardReceivables = {
+  data: [],
+  totalReceivable: 0,
+  debtorCount: 0,
+  canOpenPatients: false,
 };
 
 function todayValue() {
@@ -45,10 +57,9 @@ export function DashboardView({ userName }: { userName: string }) {
   const { t, locale } = useI18n();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedPractitionerId, setSelectedPractitionerId] = useState("all");
-  const [receivables, setReceivables] = useState<DashboardReceivables>({
-    data: [],
-    totalReceivable: 0,
-    debtorCount: 0,
+  const [receivablesState, setReceivablesState] = useState<DashboardReceivablesState>({
+    practitionerId: "all",
+    status: "loading",
   });
   const [practitioners, setPractitioners] = useState<Practitioner[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,20 +73,14 @@ export function DashboardView({ userName }: { userName: string }) {
     let active = true;
     Promise.all([
       fetchAppointments(range.from, range.to),
-      fetch("/api/patients/receivables", { cache: "no-store" }).then(async (response) => {
-        const body = await response.json();
-        if (!response.ok) throw new Error(body.error ?? "Chargement des indicateurs patients impossible.");
-        return body as DashboardReceivables;
-      }),
       fetch("/api/practitioners", { cache: "no-store" }).then(async (response) => {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error ?? "Chargement des praticiens impossible.");
         return body.data as Practitioner[];
       }),
-    ]).then(([todayAppointments, receivablesSummary, practitionerRows]) => {
+    ]).then(([todayAppointments, practitionerRows]) => {
       if (!active) return;
       setAppointments(todayAppointments);
-      setReceivables(receivablesSummary);
       setPractitioners(practitionerRows);
     }).catch((reason) => {
       if (active) setError(reason instanceof Error ? reason.message : "Chargement impossible.");
@@ -85,6 +90,36 @@ export function DashboardView({ userName }: { userName: string }) {
     return () => { active = false; };
   }, [range.from, range.to]);
 
+  useEffect(() => {
+    let active = true;
+    const query = selectedPractitionerId === "all" ? "" : `?practitionerId=${encodeURIComponent(selectedPractitionerId)}`;
+    fetch(`/api/patients/receivables${query}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? "Chargement des créances impossible.");
+        return body as DashboardReceivables;
+      })
+      .then((summary) => {
+        if (active) setReceivablesState({ practitionerId: selectedPractitionerId, status: "loaded", data: summary });
+      })
+      .catch((reason) => {
+        if (active) {
+          setError(reason instanceof Error ? reason.message : "Chargement des créances impossible.");
+          setReceivablesState({ practitionerId: selectedPractitionerId, status: "error" });
+        }
+      });
+    return () => { active = false; };
+  }, [selectedPractitionerId]);
+
+  const receivablesLoading = receivablesState.practitionerId !== selectedPractitionerId
+    || receivablesState.status === "loading";
+  const receivablesError = receivablesState.practitionerId === selectedPractitionerId
+    && receivablesState.status === "error";
+  const receivables = receivablesState.practitionerId === selectedPractitionerId
+    && receivablesState.status === "loaded"
+    ? receivablesState.data
+    : EMPTY_RECEIVABLES;
+
   const selectedPractitioner = selectedPractitionerId === "all"
     ? null
     : practitioners.find((practitioner) => String(practitioner.id) === selectedPractitionerId) ?? null;
@@ -93,7 +128,6 @@ export function DashboardView({ userName }: { userName: string }) {
     : appointments;
   const todayAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === today);
   const tomorrowAppointments = filteredAppointments.filter((item) => item.date.slice(0, 10) === tomorrow);
-  const pending = todayAppointments.filter((item) => ["PENDING", "PLANNED", "CONFIRMED"].includes(item.status));
   const completed = todayAppointments.filter((item) => item.status === "COMPLETED").length;
   const cancelled = todayAppointments.filter((item) => item.status === "CANCELLED" || item.status === "NO_SHOW").length;
   const recentNoShows = filteredAppointments.filter((item) =>
@@ -105,7 +139,6 @@ export function DashboardView({ userName }: { userName: string }) {
     selectedPractitionerId === "all" || String(practitioner.id) === selectedPractitionerId,
   ).map((practitioner) => {
     const doctorAppointments = todayAppointments.filter((appointment) => appointment.dentistId === practitioner.id);
-    const waiting = doctorAppointments.filter((appointment) => ["PENDING", "PLANNED", "CONFIRMED", "ARRIVED"].includes(appointment.status));
     const inProgress = doctorAppointments.filter((appointment) => appointment.status === "IN_CONSULTATION");
     const completedForDoctor = doctorAppointments.filter((appointment) => appointment.status === "COMPLETED");
     const cancelledForDoctor = doctorAppointments.filter((appointment) => appointment.status === "CANCELLED" || appointment.status === "NO_SHOW");
@@ -150,7 +183,12 @@ export function DashboardView({ userName }: { userName: string }) {
           <div className="flex flex-wrap items-end gap-2">
             {practitioners.length > 1 && <label className="text-xs font-semibold text-slate-600">
               {locale === "ar" ? "الطبيب" : "Médecin"}
-              <select value={selectedPractitionerId} onChange={(event) => setSelectedPractitionerId(event.target.value)} className="mt-1 block min-h-10 min-w-48 rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent">
+              <select value={selectedPractitionerId} onChange={(event) => {
+                const practitionerId = event.target.value;
+                setSelectedPractitionerId(practitionerId);
+                setReceivablesState({ practitionerId, status: "loading" });
+                setError("");
+              }} className="mt-1 block min-h-10 min-w-48 rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent">
                 <option value="all">{locale === "ar" ? "جميع الأطباء" : "Tous les médecins"}</option>
                 {practitioners.map((practitioner) => <option key={practitioner.id} value={practitioner.id}>{practitioner.name}</option>)}
               </select>
@@ -172,14 +210,14 @@ export function DashboardView({ userName }: { userName: string }) {
         <Metric icon="patients" label={locale === "ar" ? "المرضى المنتظرون" : "Patients attendus"} value={loading ? "—" : String(pending.length)} detail={pending[0] ? `${pending[0].time} · ${pending[0].patientName}` : t("common.none")} tone="green" />
         <Metric icon="calendarClock" label={locale === "ar" ? "مواعيد الغد" : "Rendez-vous demain"} value={loading ? "—" : String(tomorrowAppointments.length)} detail={formatDate(tomorrow, undefined, locale)} tone="amber" />
         <Metric icon="patients" label={locale === "ar" ? "مرضى لديهم موعد خلال 12 شهراً" : "Patients avec RDV sur 12 mois"} value={loading ? "—" : String(patientCount)} detail={selectedPractitioner?.name ?? (locale === "ar" ? "جميع الأطباء" : "Tous les médecins")} tone="blue" />
-        <Metric icon="file" label={locale === "ar" ? "المبالغ المستحقة" : "Créances accessibles"} value={loading ? "—" : formatMoney(totalReceivable)} detail={`${receivables.debtorCount} ${locale === "ar" ? "ملفات معنية" : "dossier(s) concerné(s)"}`} tone="rose" />
+        <Metric icon="file" label={locale === "ar" ? "المبالغ المستحقة" : "Créances accessibles"} value={receivablesLoading || receivablesError ? "—" : formatMoney(totalReceivable)} detail={receivablesLoading || receivablesError ? "—" : `${receivables.debtorCount} ${locale === "ar" ? "ملفات معنية" : "dossier(s) concerné(s)"}`} tone="rose" />
         <Metric icon="bell" label={locale === "ar" ? "تذكيرات" : "Rappels à traiter"} value={loading ? "—" : String(recentNoShows.length)} detail={locale === "ar" ? "مواعيد فائتة خلال 7 أيام" : "Rendez-vous manqués sur 7 jours"} tone="rose" />
       </div>
 
       <p className="text-xs text-slate-500">
         {locale === "ar"
-          ? "يؤثر اختيار الطبيب على المواعيد ومؤشرات النشاط. تبقى بيانات المرضى والديون ضمن صلاحيات الحساب الحالي."
-          : "Le filtre médecin s’applique aux rendez-vous et aux indicateurs d’activité. Les dossiers et créances restent limités aux droits du compte connecté."}
+          ? "يؤثر اختيار الطبيب على المواعيد ومؤشرات النشاط والديون. عند اختيار جميع الأطباء، تبقى الديون ضمن صلاحيات الحساب الحالي."
+          : "Le filtre médecin s’applique aux rendez-vous, aux indicateurs et aux créances. Avec « Tous les médecins », les créances restent limitées au compte connecté."}
       </p>
 
       <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
@@ -242,14 +280,19 @@ export function DashboardView({ userName }: { userName: string }) {
           <div className="mt-5 grid grid-cols-3 gap-3"><Summary label={locale === "ar" ? "مكتملة" : "Terminés"} value={completed} color="green" /><Summary label={locale === "ar" ? "ملغاة" : "Annulés"} value={cancelled} color="rose" /><Summary label={locale === "ar" ? "قيد الانتظار" : "En attente"} value={pending.length} color="amber" /></div>
         </section>
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/25 hover:shadow-[0_12px_28px_rgba(108,92,231,0.10)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
-          <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold text-ink">{locale === "ar" ? "الديون المستحقة" : "Créances à suivre"}</h2><p className="mt-1 text-xs text-slate-400">{formatMoney(totalReceivable)} · {receivables.debtorCount} {locale === "ar" ? "ملفات" : "dossier(s)"}</p></div><Link href="/patients" className="text-xs font-semibold text-accent">{locale === "ar" ? "المرضى" : "Patients"} ›</Link></div>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="font-bold text-ink">{locale === "ar" ? "الديون المستحقة" : "Créances à suivre"}</h2><p className="mt-1 text-xs text-slate-400">{receivablesLoading ? t("common.loading") : receivablesError ? "—" : `${formatMoney(totalReceivable)} · ${receivables.debtorCount} ${locale === "ar" ? "ملفات" : "dossier(s)"}`}</p></div>{receivables.canOpenPatients && <Link href="/patients" className="text-xs font-semibold text-accent">{locale === "ar" ? "المرضى" : "Patients"} ›</Link>}</div>
           <div className="mt-4 space-y-2">
-            {loading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : receivables.data.length === 0
+            {receivablesLoading ? <p className="py-3 text-sm text-slate-400">{t("common.loading")}</p> : receivablesError ? <p className="py-3 text-sm text-rose-600">{locale === "ar" ? "تعذر تحميل الديون." : "Impossible de charger les créances."}</p> : receivables.data.length === 0
               ? <p className="py-3 text-sm text-slate-400">{locale === "ar" ? "لا توجد ديون مستحقة." : "Aucune créance à suivre."}</p>
-              : receivables.data.map((patient) => <Link key={patient.id} href={`/patients/${patient.id}`} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition hover:bg-amber-50/70">
-                <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{patient.firstName} {patient.lastName}</span><span className="block text-[11px] text-slate-400">{patient.patientNumber}</span></span>
-                <span className="shrink-0 text-xs font-bold text-amber-700">{formatMoney(Number(patient.balance) || 0)}</span>
-              </Link>)}
+              : receivables.data.map((patient) => {
+                const content = <>
+                  <span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{patient.firstName} {patient.lastName}</span><span className="block text-[11px] text-slate-400">{patient.patientNumber}</span></span>
+                  <span className="shrink-0 text-xs font-bold text-amber-700">{formatMoney(Number(patient.balance) || 0)}</span>
+                </>;
+                return receivables.canOpenPatients
+                  ? <Link key={patient.id} href={`/patients/${patient.id}`} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2 transition hover:bg-amber-50/70">{content}</Link>
+                  : <div key={patient.id} className="flex items-center justify-between gap-3 rounded-lg px-2 py-2">{content}</div>;
+              })}
           </div>
         </section>
         <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">

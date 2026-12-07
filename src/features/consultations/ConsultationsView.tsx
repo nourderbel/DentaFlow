@@ -40,7 +40,6 @@ type Summary = { total: number; patients: number; upcoming: number; completed: n
 
 const statusLabels: Record<string, [string, string]> = {
   PENDING: ["En attente", "في الانتظار"],
-  CONFIRMED: ["Confirmée", "مؤكدة"],
   ARRIVED: ["Arrivé", "وصل"],
   IN_CONSULTATION: ["En consultation", "في الاستشارة"],
   COMPLETED: ["Terminée", "مكتملة"],

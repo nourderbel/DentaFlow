@@ -15,6 +15,29 @@ export type PatientPrescription = {
   createdAt: string;
 };
 
+export type PatientMedicalCertificate = {
+  id: number;
+  certificateNumber: string;
+  date: string;
+  examinationDate: string;
+  practitioner: string;
+  registrationNumber: string;
+  clinicName: string;
+  practitionerAddress: string;
+  practitionerPhone: string;
+  practitionerEmail: string;
+  patientName: string;
+  patientNumber: string;
+  patientDateOfBirth: string;
+  patientAddress: string;
+  purpose: string;
+  statement: string;
+  validFrom: string;
+  validUntil: string;
+  recommendations: string;
+  createdAt: string;
+};
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const body = await response.json().catch(() => ({}));
@@ -31,6 +54,21 @@ export function createPatientPrescription(patientId: number, prescription: Omit<
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(prescription),
+  });
+}
+
+export function fetchPatientMedicalCertificates(patientId: number) {
+  return request<{ data: PatientMedicalCertificate[] }>(`/api/patients/${patientId}/medical-certificates`, { cache: "no-store" });
+}
+
+export function createPatientMedicalCertificate(
+  patientId: number,
+  certificate: Omit<PatientMedicalCertificate, "id" | "createdAt">,
+) {
+  return request<{ data: PatientMedicalCertificate }>(`/api/patients/${patientId}/medical-certificates`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(certificate),
   });
 }
 

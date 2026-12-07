@@ -1,11 +1,12 @@
 export type AppointmentStatus =
   | "PENDING"
-  | "CONFIRMED"
   | "ARRIVED"
   | "IN_CONSULTATION"
   | "COMPLETED"
   | "CANCELLED"
   | "NO_SHOW";
+
+export type AppointmentRecordStatus = AppointmentStatus | "CONFIRMED";
 
 export type Appointment = {
   id: number;
@@ -19,7 +20,7 @@ export type Appointment = {
   time: string;
   durationMinutes: number;
   type: string;
-  status: AppointmentStatus;
+  status: AppointmentRecordStatus;
   notes?: string | null;
 };
 

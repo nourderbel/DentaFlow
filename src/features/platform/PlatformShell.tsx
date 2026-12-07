@@ -12,7 +12,7 @@ export function PlatformShell({ adminName, adminEmail, children }: {
 
   async function logout() {
     await fetch("/api/platform/auth/logout", { method: "POST" });
-    router.replace("/platform/login");
+    router.replace("/platform");
     router.refresh();
   }
 

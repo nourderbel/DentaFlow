@@ -200,7 +200,11 @@ try {
       await connection.rollback();
       throw error;
     }
-    console.log(`Super-admin créé. Portail : /platform/login · ${email}`);
+    const loginPath = process.env.PLATFORM_LOGIN_PATH?.trim();
+    const portalPath = loginPath && /^\/[A-Za-z0-9_-]{16,128}$/.test(loginPath)
+      ? loginPath
+      : "configurer PLATFORM_LOGIN_PATH";
+    console.log(`Super-admin créé. Portail : ${portalPath} · ${email}`);
   }
 } catch (error) {
   console.error("Échec de création du super-admin :", error instanceof Error ? error.message : error);

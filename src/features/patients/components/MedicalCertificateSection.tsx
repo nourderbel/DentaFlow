@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { formatDate } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 import {
   createPatientMedicalCertificate,
   fetchPatientMedicalCertificates,
@@ -184,11 +186,11 @@ function buildMedicalCertificatePdf(data: CertificatePdfData) {
   return new Blob([pdf], { type: "application/pdf" });
 }
 
-function downloadCertificate(data: CertificatePdfData) {
+function downloadCertificate(data: CertificatePdfData, clinicName: string) {
   const url = URL.createObjectURL(buildMedicalCertificatePdf(data));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `dispense-medicale-${data.patientNumber}-${data.date}.pdf`;
+  anchor.download = clinicDownloadFilename(`dispense-medicale-${data.patientNumber}-${data.date}.pdf`, clinicName);
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -205,6 +207,7 @@ function openCertificate(data: CertificatePdfData) {
 }
 
 export function MedicalCertificateSection({ patient, practitionerName, onSuccess }: Props) {
+  const clinicName = useClinicName();
   const [open, setOpen] = useState(false);
   const [opening, setOpening] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -277,7 +280,7 @@ export function MedicalCertificateSection({ patient, practitionerName, onSuccess
         patientAddress: [patient.address, patient.city, patient.governorate].filter(Boolean).join(", "),
       });
       setHistory((current) => [data, ...current]);
-      downloadCertificate(toPdfData(data));
+      downloadCertificate(toPdfData(data), clinicName);
       onSuccess("La dispense médicale a été enregistrée dans l’historique et téléchargée.");
       setOpen(false);
     } catch (saveError) {
@@ -319,7 +322,7 @@ export function MedicalCertificateSection({ patient, practitionerName, onSuccess
                             }}>
                               <Icon name="eye" size={13} /> Consulter
                             </Button>
-                            <Button type="button" className="px-2 py-1 text-xs" onClick={() => downloadCertificate(toPdfData(item))}>
+                            <Button type="button" className="px-2 py-1 text-xs" onClick={() => downloadCertificate(toPdfData(item), clinicName)}>
                               <Icon name="download" size={13} /> Télécharger
                             </Button>
                           </div>

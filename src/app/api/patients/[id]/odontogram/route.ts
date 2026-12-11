@@ -21,6 +21,19 @@ const builtInClinicalStatuses = new Set([
   "mobilité", "infection", "autre",
 ]);
 
+const suggestedClinicalStatuses = [
+  "Abcès",
+  "Aphte",
+  "Érosion dentaire",
+  "Fêlure",
+  "Gingivite",
+  "Parodontite",
+  "Récession gingivale",
+  "Sensibilité dentaire",
+  "Tartre",
+  "Usure dentaire",
+];
+
 type Params = { id: string };
 
 async function ensureTable() {
@@ -103,6 +116,12 @@ export const GET = withAuth<Params>(async (_request, session, { id }) => {
   await ensureSettingsTable();
   await ensureClinicalStatusesTable();
   await ensurePatientExists(session.tenantId, patientId);
+  const statusValues = suggestedClinicalStatuses.flatMap((status) => [session.tenantId, status, session.userId]);
+  const statusPlaceholders = suggestedClinicalStatuses.map(() => "(?, ?, ?)").join(", ");
+  await getPool().query(
+    `INSERT IGNORE INTO tenant_clinical_statuses (tenant_id, status, created_by) VALUES ${statusPlaceholders}`,
+    statusValues,
+  );
   const rows = await getPool().query(
     `SELECT tooth_number AS toothNumber,
             COALESCE(initial_status, status) AS initialStatus,

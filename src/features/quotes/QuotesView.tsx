@@ -11,6 +11,8 @@ import { ClinicDocumentHeader } from "@/features/documents/ClinicDocumentHeader"
 import { DocumentSignatureFields } from "@/features/documents/DocumentSignatureFields";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type QuoteStatus = "Brouillon" | "Envoyé" | "Accepté" | "Refusé";
 type ClinicProfile = { name: string; address: string; city: string; governorate: string; phone: string; email: string };
@@ -28,6 +30,7 @@ const statusStyles: Record<QuoteStatus, string> = {
 
 export function QuotesView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -129,7 +132,7 @@ export function QuotesView() {
           );
         }
 
-        pdf.save(`devis-${quoteToPrint.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`);
+        pdf.save(clinicDownloadFilename(`devis-${quoteToPrint.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`, clinicName));
         setError("");
         setMessage(locale === "ar" ? `تم تنزيل ملف PDF لعرض السعر ${quoteToPrint.number}.` : `Le PDF du devis ${quoteToPrint.number} a été téléchargé.`);
       } catch (reason) {
@@ -141,7 +144,7 @@ export function QuotesView() {
     }
 
     return () => window.clearTimeout(timeout);
-  }, [printQuote, clinicLoaded, locale]);
+  }, [printQuote, clinicLoaded, locale, clinicName]);
 
   function exportCsv() {
     const rows = [["Numéro", "Date", "Patient", "Actes", "Nombre", "Montant", "Statut", "Note"], ...quotes.map((quote) => [quote.number, quote.date, quote.patient, quote.items.map((item) => `${item.description}${item.tooth ? ` (dent ${item.tooth})` : ""} (x${item.quantity})`).join(" | "), String(quote.acts), String(quote.amount), quote.status, quote.notes])];
@@ -149,7 +152,7 @@ export function QuotesView() {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "devis.csv";
+    anchor.download = clinicDownloadFilename("devis.csv", clinicName);
     anchor.click();
     URL.revokeObjectURL(url);
   }

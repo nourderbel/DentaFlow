@@ -5,6 +5,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useI18n } from "@/lib/i18n";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type Role = "DENTIST" | "SECRETARY";
 type Member = { id: number; name: string; email: string; role: Role; isActive: boolean | number; lastLoginAt: string | null };
@@ -59,6 +61,7 @@ async function readJson<T>(response: Response): Promise<T> {
 
 export function TeamView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const isArabic = locale === "ar";
   const label = (fr: string, ar: string) => isArabic ? ar : fr;
   const [members, setMembers] = useState<Member[]>([]);
@@ -130,7 +133,7 @@ export function TeamView() {
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "equipe-et-acces.csv";
+    anchor.download = clinicDownloadFilename("equipe-et-acces.csv", clinicName);
     anchor.click();
     URL.revokeObjectURL(url);
   }

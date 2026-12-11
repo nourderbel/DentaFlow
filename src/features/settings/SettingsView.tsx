@@ -8,6 +8,8 @@ import { useI18n } from "@/lib/i18n";
 import type { AppointmentStatus } from "@/features/agenda/types";
 import { APPOINTMENT_STATUS_COLOR_DEFAULTS, APPOINTMENT_STATUS_LABELS } from "@/features/agenda/status-colors";
 import { getClinicLocaleDefaults } from "@/lib/clinic-locale";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName, useSetClinicName } from "@/lib/clinic-name-context";
 
 type Tab = "cabinet" | "appearance" | "numbering" | "security" | "exports";
 type Settings = {
@@ -54,6 +56,7 @@ export function SettingsView({
   canManageTeam?: boolean;
 }) {
   const { locale, setLocale } = useI18n();
+  const setClinicName = useSetClinicName();
   const [activeTab, setActiveTab] = useState<Tab>("cabinet");
   const [settings, setSettings] = useState<Settings>(initialSettings);
   const [tenantId, setTenantId] = useState<number | null>(null);
@@ -218,6 +221,8 @@ export function SettingsView({
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? "Impossible d’enregistrer les paramètres.");
+      const savedClinicName = settings.commercialName.trim();
+      setClinicName(/dentaflow|dentalflow/i.test(savedClinicName) ? "DentaClinic" : savedClinicName);
       setSaved(true);
       window.setTimeout(() => setSaved(false), 2500);
       try {
@@ -422,6 +427,7 @@ function downloadFile(filename: string, content: string, type: string) {
 }
 
 function ExportsSection({ label, counts, records, database }: { label: (fr: string, ar: string) => string; counts: Record<string, number>; records: Record<string, unknown[]>; database: SettingsData["database"] }) {
+  const clinicName = useClinicName();
   const fileInput = useRef<HTMLInputElement>(null);
   const [selectedDataset, setSelectedDataset] = useState<ExportDataset | null>(null);
   const [message, setMessage] = useState("");
@@ -435,7 +441,7 @@ function ExportsSection({ label, counts, records, database }: { label: (fr: stri
     const rows = Array.isArray(value) ? value : [value];
     const columns = Array.from(new Set(rows.flatMap((row) => row && typeof row === "object" ? Object.keys(row) : ["value"])));
     const csv = [columns.join(";"), ...rows.map((row) => columns.map((column) => csvCell(row && typeof row === "object" ? (row as Record<string, unknown>)[column] : row)).join(";"))].join("\n");
-    downloadFile(`${dataset.id}.csv`, `\ufeff${csv}`, "text/csv;charset=utf-8");
+    downloadFile(clinicDownloadFilename(`${dataset.id}.csv`, clinicName), `\ufeff${csv}`, "text/csv;charset=utf-8");
     setMessage(label(`${dataset.name} exporté avec succès.`, `تم تصدير ${dataset.arabic} بنجاح.`));
   }
 
@@ -470,7 +476,7 @@ function ExportsSection({ label, counts, records, database }: { label: (fr: stri
       const key = window.localStorage.key(index);
       if (key) backup[key] = window.localStorage.getItem(key) ?? "";
     }
-    downloadFile("dentaclinic-backup.json", JSON.stringify({ exportedAt: new Date().toISOString(), data: backup }, null, 2), "application/json");
+    downloadFile(clinicDownloadFilename("backup.json", clinicName), JSON.stringify({ exportedAt: new Date().toISOString(), data: backup }, null, 2), "application/json");
     setMessage(label("La sauvegarde JSON a été téléchargée.", "تم تنزيل النسخة الاحتياطية JSON."));
   }
 

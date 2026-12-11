@@ -10,6 +10,8 @@ import { ClinicDocumentHeader } from "@/features/documents/ClinicDocumentHeader"
 import { DocumentSignatureFields } from "@/features/documents/DocumentSignatureFields";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type InvoiceStatus = "Impayée" | "Partiellement payée" | "Payée";
 type InvoiceFilter = "all" | "pending" | "partial" | "overdue" | "paid";
@@ -31,6 +33,7 @@ const statusStyles: Record<InvoiceStatus, string> = {
 
 export function InvoicesView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -144,7 +147,7 @@ export function InvoicesView() {
           if (page > 0) pdf.addPage();
           pdf.addImage(pageCanvas.toDataURL("image/png"), "PNG", margin, margin, contentWidth, currentHeight * contentWidth / canvas.width);
         }
-        pdf.save(`facture-${invoiceToDownload.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`);
+        pdf.save(clinicDownloadFilename(`facture-${invoiceToDownload.number.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`, clinicName));
         setError("");
         setMessage(locale === "ar"
           ? `تم تنزيل الفاتورة ${invoiceToDownload.number} بصيغة PDF.`
@@ -157,12 +160,12 @@ export function InvoicesView() {
       }
     }
     return () => window.clearTimeout(timeout);
-  }, [downloadInvoice, clinicLoaded, locale]);
+  }, [downloadInvoice, clinicLoaded, locale, clinicName]);
 
   function exportCsv() {
     const rows = [["Numéro", "Date", "Patient", "Total", "Payé", "Reste", "Statut"], ...filteredInvoices.map((invoice) => [invoice.number, invoice.date, invoice.patient, String(invoice.total), String(invoice.paid), String(invoice.total - invoice.paid), invoice.status])];
     const blob = new Blob([rows.map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(";")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "factures.csv"; anchor.click(); URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = clinicDownloadFilename("factures.csv", clinicName); anchor.click(); URL.revokeObjectURL(url);
   }
 
   async function registerPayment(id: number, amount: string, method: string, paymentDate: string) {

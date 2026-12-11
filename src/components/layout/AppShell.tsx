@@ -6,10 +6,11 @@ import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { useI18n } from "@/lib/i18n";
 import { Icon } from "@/components/ui/Icon";
+import { ClinicNameProvider } from "@/lib/clinic-name-context";
 
-type Props = { userName: string; role: string; roleCode: string; children: ReactNode };
+type Props = { userName: string; role: string; roleCode: string; clinicName: string; children: ReactNode };
 
-export function AppShell({ userName, role, roleCode, children }: Props) {
+export function AppShell({ userName, role, roleCode, clinicName, children }: Props) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const { t } = useI18n();
@@ -38,7 +39,7 @@ export function AppShell({ userName, role, roleCode, children }: Props) {
             <Icon name="arrowLeft" size={16} />
             {t("common.back")}
           </button>
-          {children}
+          <ClinicNameProvider clinicName={clinicName}>{children}</ClinicNameProvider>
         </main>
       </div>
     </div>

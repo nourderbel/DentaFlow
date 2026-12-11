@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useI18n } from "@/lib/i18n";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type Patient = {
   id: number;
@@ -158,6 +160,7 @@ function ToothDrawing({ number, inverted }: { number: number; inverted: boolean 
 
 export function OdontogramView() {
   const { locale, t } = useI18n();
+  const clinicName = useClinicName();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [query, setQuery] = useState("");
@@ -301,6 +304,9 @@ export function OdontogramView() {
     const secondLabel = Object.hasOwn(statusKeys, second) ? t(statusKeys[second]) : second;
     return firstLabel.length - secondLabel.length || firstLabel.localeCompare(secondLabel, locale === "ar" ? "ar" : "fr");
   });
+  const filteredClinicalStatusSuggestions = customClinicalStatuses.filter((status) =>
+    normalizeSearchValue(status).includes(normalizeSearchValue(customStatusDraft)),
+  );
 
   function updateSelectedTooth(update: Partial<Pick<ToothState, "initialStatus" | "initialNote" | "currentStatus" | "currentNote">>) {
     if (!selectedTooth) return;
@@ -409,7 +415,6 @@ export function OdontogramView() {
 
   function changeView(nextView: OdontogramViewMode) {
     setView(nextView);
-    setSelectedTooth(null);
   }
 
   function changePatient(patientId: string) {
@@ -524,7 +529,7 @@ export function OdontogramView() {
 
       const safeName = `${selectedPatient.firstName}-${selectedPatient.lastName}`
         .replace(/[^a-zA-Z0-9_-]/g, "-");
-      pdf.save(`odontogramme-${selectedPatient.patientNumber}-${safeName}.pdf`);
+      pdf.save(clinicDownloadFilename(`odontogramme-${selectedPatient.patientNumber}-${safeName}.pdf`, clinicName));
       setMessage(label("Le PDF a été téléchargé.", "تم تنزيل ملف PDF."));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : label("Génération du PDF impossible.", "تعذر إنشاء ملف PDF."));
@@ -631,7 +636,7 @@ export function OdontogramView() {
       {selectedPatient && (
         <div ref={printRef} className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(320px,0.9fr)]">
           <div className="xl:col-span-2 flex items-center justify-between border-b border-line pb-3">
-            <p className="text-lg font-bold text-ink">DentaClinic</p>
+            <p className="text-lg font-bold text-ink">{clinicName}</p>
             <p className="text-xs text-slate-500">{label("Odontogramme · Document clinique", "مخطط الأسنان · وثيقة سريرية")}</p>
           </div>
           <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
@@ -713,12 +718,13 @@ export function OdontogramView() {
                   <p className="mt-1 text-xs text-slate-500">{label("Cet état sera disponible pour tous les patients du cabinet.", "ستكون هذه الحالة متاحة لجميع مرضى العيادة.")}</p>
                   <div className="mt-3 flex flex-wrap items-end gap-2">
                     <label className="min-w-40 flex-1 text-sm font-semibold text-slate-700">
-                      {label("Nom du nouvel état", "اسم الحالة الجديدة")}
+                      {label("Rechercher ou saisir un état", "ابحث عن حالة أو أدخلها")}
                       <input
                         value={customStatusDraft}
                         onChange={(event) => setCustomStatusDraft(event.target.value)}
                         maxLength={40}
                         placeholder={label("Ex. Sensibilité dentaire", "مثال: حساسية الأسنان")}
+                        autoComplete="off"
                         className="mt-1 block w-full rounded-xl border-2 border-slate-200 bg-white px-4 py-3 text-sm text-ink shadow-sm outline-none transition placeholder:text-slate-400 hover:border-accent/50 focus:border-accent focus:ring-4 focus:ring-accent/10"
                         required
                       />
@@ -727,6 +733,27 @@ export function OdontogramView() {
                       <Icon name="plus" size={16} /> {savingClinicalStatus ? label("Ajout…", "جارٍ الإضافة…") : label("Ajouter l’état", "إضافة الحالة")}
                     </Button>
                   </div>
+                  {filteredClinicalStatusSuggestions.length > 0 && (
+                    <div className="mt-3">
+                      <p className="mb-2 text-xs font-semibold text-slate-500">{label("Suggestions", "اقتراحات")}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {filteredClinicalStatusSuggestions.map((status) => (
+                          <button
+                            key={status}
+                            type="button"
+                            onClick={() => setCustomStatusDraft(status)}
+                            className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+                              customStatusDraft === status
+                                ? "border-accent bg-accent/10 font-semibold text-accent"
+                                : "border-slate-200 bg-white text-slate-600 hover:border-accent/50 hover:text-accent"
+                            }`}
+                          >
+                            {status}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </form>
               )}
             </div>

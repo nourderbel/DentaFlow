@@ -190,7 +190,7 @@ function ConsultationCard({ item, locale, date, label, patientHref, onRecordingU
         </> : <p className="sm:col-span-2"><strong className="text-ink">{label("Observations", "الملاحظات")} :</strong> <span className="text-slate-500">{item.notes || label("À compléter par le praticien", "يستكملها الممارس")}</span></p>}
       </div>
       <div className="mt-3 flex gap-4 text-xs font-semibold text-accent">
-        <Link href={patientHref} className="inline-flex items-center gap-1 hover:underline"><Icon name="eye" size={13} /> {label("Ouvrir la fiche", "فتح الملف")}</Link>
+        <Link href={patientHref} className="inline-flex items-center gap-1 hover:underline"><Icon name="eye" size={13} /> {label("Ouvrir le dossier médical", "فتح الملف")}</Link>
         
       </div>
       {item.source === "clinical" && <RecordingControls item={item} locale={locale} label={label} onUploaded={onRecordingUploaded} />}

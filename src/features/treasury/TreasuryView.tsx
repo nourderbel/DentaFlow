@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type OperationKind = "receipt" | "expense";
 type Operation = {
@@ -24,6 +26,7 @@ type TreasuryData = { operations: Operation[]; debtors: Debtor[] };
 
 export function TreasuryView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const [operations, setOperations] = useState<Operation[]>([]);
   const [debtors, setDebtors] = useState<Debtor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -73,7 +76,7 @@ export function TreasuryView() {
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = "tresorerie.csv";
+    anchor.download = clinicDownloadFilename("tresorerie.csv", clinicName);
     anchor.click();
     URL.revokeObjectURL(url);
   }

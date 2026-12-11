@@ -11,6 +11,8 @@ import { ToothPicker } from "@/components/ui/ToothPicker";
 import { ageFromBirthDate } from "@/lib/dates";
 import { formatDate, formatMoney, initials } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 import { archivePatient, createPatientPrescription, fetchPatientPrescriptions, type PatientPrescription } from "../api";
 import type { PatientDetail } from "../types";
 import { PatientForm } from "./PatientForm";
@@ -74,7 +76,7 @@ function buildPrescriptionPdf(data: PrescriptionPdfData) {
   const adviceRows = (data.instructions || "Aucune consigne particuliere.").match(/.{1,56}(\s|$)/g)?.slice(0, 4) ?? [];
   const content = [
     "q", "0.45 0.35 0.85 rg", "0 520 420 75 re", "f", "Q",
-    pdfTextAt(35, 578, 18, "DentaClinic", "1 1 1 rg"),
+    pdfTextAt(35, 578, 18, data.clinicName || "DentaClinic", "1 1 1 rg"),
     pdfTextAt(35, 561, 9, "CABINET DENTAIRE - ORDONNANCE", "1 1 1 rg"),
     ...clinicContactLines.map((line, index) => pdfTextAt(35, 546 - (index * 11), 8.5, line, "1 1 1 rg")),
     pdfTextAt(30, 505, 16, "ORDONNANCE"),
@@ -95,7 +97,7 @@ function buildPrescriptionPdf(data: PrescriptionPdfData) {
     "0.88 0.89 0.93 RG", "1 w", "30 30 174 75 re", "S", "216 30 174 75 re", "S",
     pdfTextAt(40, 88, 9.5, "Signature du praticien"),
     pdfTextAt(226, 88, 9.5, "Cachet du cabinet"),
-    pdfTextAt(30, 15, 5.5, "Document genere par DentaClinic - A verifier, signer et cacheter par le praticien avant remise au patient.", "0.35 0.38 0.45 rg"),
+    pdfTextAt(30, 15, 5.5, `Document genere par ${data.clinicName || "DentaClinic"} - A verifier, signer et cacheter par le praticien avant remise au patient.`, "0.35 0.38 0.45 rg"),
   ].join("\n");
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -117,11 +119,11 @@ function buildPrescriptionPdf(data: PrescriptionPdfData) {
   return new Blob([pdf], { type: "application/pdf" });
 }
 
-function downloadPrescriptionPdf(data: PrescriptionPdfData) {
+function downloadPrescriptionPdf(data: PrescriptionPdfData, clinicName: string) {
   const url = URL.createObjectURL(buildPrescriptionPdf(data));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `ordonnance-${data.patientNumber}-${data.date}.pdf`;
+  anchor.download = clinicDownloadFilename(`ordonnance-${data.patientNumber}-${data.date}.pdf`, clinicName);
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -309,6 +311,7 @@ function toMilli(value: string | number) {
 
 export function PatientDetailView({ patient: p, canArchive }: Props) {
   const { t } = useI18n();
+  const clinicName = useClinicName();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
@@ -1603,11 +1606,11 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               setPrescriptionHistory((current) => [data, ...current]);
               downloadPrescriptionPdf({
                 ...data,
-                clinicName: clinicDocumentDetails.name,
+                clinicName,
                 clinicAddress: clinicDocumentDetails.address,
                 clinicPhone: clinicDocumentDetails.phone,
                 clinicEmail: clinicDocumentDetails.email,
-              });
+              }, clinicName);
               setSuccess("L’ordonnance a été enregistrée dans l’historique et téléchargée.");
               setPrescriptionOpen(false);
             } catch (saveError) {
@@ -1636,7 +1639,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                               onClick={() => {
                                 if (!openPrescriptionPdf({
                                   ...item,
-                                  clinicName: clinicDocumentDetails.name,
+                                  clinicName,
                                   clinicAddress: clinicDocumentDetails.address,
                                   clinicPhone: clinicDocumentDetails.phone,
                                   clinicEmail: clinicDocumentDetails.email,
@@ -1647,11 +1650,11 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                             </Button>
                             <Button type="button" className="px-2 py-1 text-xs" onClick={() => downloadPrescriptionPdf({
                               ...item,
-                              clinicName: clinicDocumentDetails.name,
+                              clinicName,
                               clinicAddress: clinicDocumentDetails.address,
                               clinicPhone: clinicDocumentDetails.phone,
                               clinicEmail: clinicDocumentDetails.email,
-                            })}>
+                            }, clinicName)}>
                               <Icon name="download" size={13} /> Télécharger
                             </Button>
                           </div>

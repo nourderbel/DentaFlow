@@ -6,11 +6,14 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type Supplier = { id: number; code: string; name: string; contact: string; phone: string; email: string; specialty: string; address: string };
 
 export function SuppliersView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -67,7 +70,7 @@ export function SuppliersView() {
   function exportCsv() {
     const rows = [["Fournisseur", "Code", "Contact", "Téléphone", "E-mail", "Spécialité", "Adresse"], ...suppliers.map((s) => [s.name, s.code, s.contact, s.phone, s.email, s.specialty, s.address])];
     const content = rows.map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(";")).join("\n");
-    const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" })); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "fournisseurs.csv"; anchor.click(); URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" })); const anchor = document.createElement("a"); anchor.href = url; anchor.download = clinicDownloadFilename("fournisseurs.csv", clinicName); anchor.click(); URL.revokeObjectURL(url);
   }
 
   return <div className="space-y-5">

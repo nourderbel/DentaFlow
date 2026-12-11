@@ -3,6 +3,7 @@ import { HttpError, withAuth } from "@/server/http";
 import { getPool } from "@/server/db";
 import { readMedicalDocument } from "@/server/modules/patients/medical-documents";
 import { ensureConsultationRecordingsTable } from "@/server/modules/consultations/recordings";
+import { clinicContentDisposition, getTenantClinicName } from "@/server/modules/tenants/clinic-name";
 
 type Params = { id: string; recordingId: string };
 
@@ -29,6 +30,7 @@ export const GET = withAuth<Params>(async (request, session, { id: rawConsultati
 
   const contents = await readMedicalDocument(recording.storageKey);
   const range = request.headers.get("range");
+  const contentDisposition = clinicContentDisposition("inline", "consultation-audio", await getTenantClinicName(session.tenantId));
   const headers: Record<string, string> = {
     "Content-Type": recording.mimeType,
     "Accept-Ranges": "bytes",
@@ -45,14 +47,14 @@ export const GET = withAuth<Params>(async (request, session, { id: rawConsultati
         const end = Math.min(last, recording.sizeBytes - 1);
         headers["Content-Range"] = `bytes ${first}-${end}/${recording.sizeBytes}`;
         headers["Content-Length"] = String(end - first + 1);
-        headers["Content-Disposition"] = 'inline; filename="consultation-audio"';
+        headers["Content-Disposition"] = contentDisposition;
         return new NextResponse(contents.subarray(first, end + 1), { status: 206, headers });
       }
     }
   }
 
   headers["Content-Length"] = String(recording.sizeBytes);
-  headers["Content-Disposition"] = 'inline; filename="consultation-audio"';
+  headers["Content-Disposition"] = contentDisposition;
   return new NextResponse(new Uint8Array(contents), {
     headers,
   });

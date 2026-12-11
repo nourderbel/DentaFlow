@@ -5,6 +5,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 
 type Patient = { id: number; createdAt?: string };
 type Appointment = { date: string; status: string; type?: string };
@@ -25,6 +27,7 @@ const fallbackOperations: TreasuryOperation[] = [
 
 export function ReportsView() {
   const { locale } = useI18n();
+  const clinicName = useClinicName();
   const label = (fr: string, ar: string) => locale === "ar" ? ar : fr;
 
   const [selectedMonth, setSelectedMonth] = useState("2026-10");
@@ -221,7 +224,7 @@ export function ReportsView() {
     const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `rapport-${selectedMonth}.csv`;
+    anchor.download = clinicDownloadFilename(`rapport-${selectedMonth}.csv`, clinicName);
     anchor.click();
     URL.revokeObjectURL(url);
   }

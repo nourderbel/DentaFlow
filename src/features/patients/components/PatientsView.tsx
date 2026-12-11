@@ -10,6 +10,8 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { Modal } from "@/components/ui/Modal";
 import { formatDate, formatMoney, initials } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 import { fetchPatients, restorePatient } from "../api";
 import type { PatientListItem } from "../types";
 import { PatientForm } from "./PatientForm";
@@ -117,6 +119,7 @@ function toCsvRow(patient: PatientListItem) {
 
 export function PatientsView() {
   const { t, locale } = useI18n();
+  const clinicName = useClinicName();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [patients, setPatients] = useState<PatientListItem[]>([]);
@@ -166,7 +169,7 @@ export function PatientsView() {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = `patients-${new Date().toISOString().slice(0, 10)}.csv`;
+      anchor.download = clinicDownloadFilename(`patients-${new Date().toISOString().slice(0, 10)}.csv`, clinicName);
       anchor.click();
       URL.revokeObjectURL(url);
     } catch (e) {

@@ -8,6 +8,8 @@ import { SearchableInput } from "@/components/ui/SearchableInput";
 import { ToothPicker } from "@/components/ui/ToothPicker";
 import { useI18n } from "@/lib/i18n";
 import { formatDate, formatMoney } from "@/lib/format";
+import { clinicDownloadFilename } from "@/lib/download-filename";
+import { useClinicName } from "@/lib/clinic-name-context";
 import type { PatientListItem } from "@/features/patients/types";
 
 type Treatment = {
@@ -25,6 +27,7 @@ const statusStyles: Record<Treatment["status"], string> = {
 
 export function TreatmentsView() {
   const { locale, t } = useI18n();
+  const clinicName = useClinicName();
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [treatmentGroups, setTreatmentGroups] = useState<TreatmentCatalogGroup[]>([]);
   const [patients, setPatients] = useState<PatientListItem[]>([]);
@@ -185,7 +188,7 @@ export function TreatmentsView() {
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = `traitements-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = clinicDownloadFilename(`traitements-${new Date().toISOString().slice(0, 10)}.csv`, clinicName);
     link.click();
     URL.revokeObjectURL(url);
   }

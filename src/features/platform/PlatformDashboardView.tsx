@@ -67,8 +67,8 @@ async function request<T>(path: string, method = "GET", data?: unknown): Promise
 }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="rounded-2xl border border-line bg-white p-5 shadow-sm">
-    <h2 className="mb-4 text-base font-bold text-ink">{title}</h2>
+  return <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200/60">
+    <h2 className="mb-5 text-lg font-bold text-ink">{title}</h2>
     {children}
   </section>;
 }
@@ -77,8 +77,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block text-sm font-medium text-slate-700">{label}{children}</label>;
 }
 
-const inputClass = "mt-1 min-h-10 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm outline-none focus:border-accent";
-const buttonClass = "min-h-10 rounded-lg bg-accent px-3.5 py-2 text-sm font-semibold text-white disabled:opacity-50";
+const inputClass = "mt-1 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15";
+const buttonClass = "min-h-11 rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-accent/90 disabled:opacity-50";
 
 export function PlatformDashboardView() {
   const [tab, setTab] = useState<Tab>("overview");
@@ -212,16 +212,41 @@ export function PlatformDashboardView() {
 
   if (loading) return <p className="py-16 text-center text-sm text-slate-500">Chargement du portail…</p>;
 
-  return <div className="space-y-5">
-    <div>
-      <h1 className="text-2xl font-bold tracking-tight text-ink">Administration de DentaClinic</h1>
-      <p className="mt-1 text-sm text-slate-500">Gestion commerciale, support et suivi opérationnel — sans accès aux dossiers médicaux.</p>
+  return <div className="space-y-6">
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Console d’administration</p>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight text-slate-950">Administration de DentaClinic</h1>
+        <p className="mt-2 max-w-3xl text-base leading-6 text-slate-600">Gestion commerciale, support et suivi opérationnel — sans accès aux dossiers médicaux.</p>
+      </div>
+      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+        <span className="h-2 w-2 rounded-full bg-emerald-500" />
+        Portail sécurisé
+      </span>
     </div>
     {error && <p role="alert" className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
     {message && <p role="status" className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{message}</p>}
-    <nav className="flex gap-2 overflow-x-auto rounded-xl border border-line bg-white p-2">
-      {tabs.map((item) => <button key={item.key} onClick={() => setTab(item.key)} className={`min-h-10 shrink-0 rounded-lg px-3 text-sm font-semibold ${tab === item.key ? "bg-accent text-white" : "text-slate-600 hover:bg-slate-50"}`}>{item.label}</button>)}
-    </nav>
+    <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <nav aria-label="Sections d’administration" className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-24 lg:flex-col lg:overflow-visible">
+        {tabs.map((item, index) => (
+          <button
+            key={item.key}
+            type="button"
+            aria-current={tab === item.key ? "page" : undefined}
+            onClick={() => setTab(item.key)}
+            className={`flex min-h-12 shrink-0 items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-semibold transition lg:w-full ${
+              tab === item.key ? "bg-accent text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-ink"
+            }`}
+          >
+            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${
+              tab === item.key ? "bg-white/20 text-white" : "bg-slate-100 text-slate-500"
+            }`}>{String(index + 1).padStart(2, "0")}</span>
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="min-w-0 space-y-5">
 
     {tab === "overview" && overview && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
       <Stat label="Cabinets inscrits" value={overview.tenants.total} />
@@ -230,7 +255,11 @@ export function PlatformDashboardView() {
       <Stat label="Tickets ouverts" value={overview.openTickets} />
       <Stat label="Incidents non résolus" value={overview.openIncidents} />
       <Panel title="Abonnements par statut">
-        <ul className="space-y-2 text-sm text-slate-600">{overview.subscriptions.map((item) => <li key={item.status} className="flex justify-between"><span>{item.status}</span><strong>{item.count}</strong></li>)}</ul>
+        {overview.subscriptions.length === 0 ? (
+          <p className="text-sm text-slate-500">Aucun abonnement enregistré.</p>
+        ) : (
+          <ul className="space-y-3 text-sm text-slate-700">{overview.subscriptions.map((item) => <li key={item.status} className="flex justify-between border-b border-slate-100 pb-2 last:border-0"><span>{item.status}</span><strong>{item.count}</strong></li>)}</ul>
+        )}
       </Panel>
       <Panel title="Périmètre des statistiques">
         <p className="text-sm leading-6 text-slate-600">Les indicateurs portent sur les cabinets, les utilisateurs de cabinet, les abonnements, les tickets et les incidents. Aucune donnée patient n’est interrogée.</p>
@@ -266,8 +295,12 @@ export function PlatformDashboardView() {
       <Panel title="Cabinets, activation et abonnements">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="border-b border-line text-xs uppercase text-slate-500"><tr><th className="py-2 pr-3">Cabinet / médecin principal</th><th className="py-2 pr-3">Formule</th><th className="py-2 pr-3">Abonnement</th><th className="py-2 pr-3">Accès cabinet</th><th className="py-2">Action</th></tr></thead>
-            <tbody>{tenants.map((tenant) => <TenantRow key={tenant.id} tenant={tenant} plans={plans} save={(patch) => perform(() => request(`/api/platform/tenants/${tenant.id}`, "PATCH", patch), "Cabinet mis à jour.")} />)}</tbody>
+            <thead className="border-b border-line text-sm font-semibold uppercase text-slate-600"><tr><th className="py-3 pr-3">Cabinet / médecin principal</th><th className="py-3 pr-3">Formule</th><th className="py-3 pr-3">Abonnement</th><th className="py-3 pr-3">Accès cabinet</th><th className="py-3">Action</th></tr></thead>
+            <tbody>
+              {tenants.length === 0
+                ? <tr><td colSpan={5} className="py-8 text-center text-sm text-slate-500">Aucun cabinet n’est encore enregistré.</td></tr>
+                : tenants.map((tenant) => <TenantRow key={tenant.id} tenant={tenant} plans={plans} save={(patch) => perform(() => request(`/api/platform/tenants/${tenant.id}`, "PATCH", patch), "Cabinet mis à jour.")} />)}
+            </tbody>
           </table>
         </div>
       </Panel>
@@ -284,16 +317,20 @@ export function PlatformDashboardView() {
         </form>
       </Panel>
       <Panel title="Formules disponibles">
-        <div className="divide-y divide-line">{plans.map((plan) => <div key={plan.planCode} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div><p className="font-semibold text-ink">{plan.name} <span className="text-xs text-slate-500">({plan.planCode})</span></p><p className="text-sm text-slate-500">{Number(plan.monthlyPrice).toFixed(2)} {plan.currency} / mois</p></div>
-          <button className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold" onClick={() => void perform(() => request(`/api/platform/plans/${encodeURIComponent(plan.planCode)}`, "PATCH", { isActive: !Boolean(plan.isActive) }), "Formule mise à jour.")}>{plan.isActive ? "Désactiver" : "Réactiver"}</button>
-        </div>)}</div>
+        {plans.length === 0 ? (
+          <p className="text-sm text-slate-500">Aucune formule disponible. Créez-en une pour pouvoir l’attribuer aux cabinets.</p>
+        ) : (
+          <div className="divide-y divide-line">{plans.map((plan) => <div key={plan.planCode} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div><p className="font-semibold text-ink">{plan.name} <span className="text-sm text-slate-500">({plan.planCode})</span></p><p className="text-sm text-slate-500">{Number(plan.monthlyPrice).toFixed(2)} {plan.currency} / mois</p></div>
+            <button className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold" onClick={() => void perform(() => request(`/api/platform/plans/${encodeURIComponent(plan.planCode)}`, "PATCH", { isActive: !Boolean(plan.isActive) }), "Formule mise à jour.")}>{plan.isActive ? "Désactiver" : "Réactiver"}</button>
+          </div>)}</div>
+        )}
       </Panel>
     </div>}
 
     {tab === "support" && <Panel title="Tickets de support des cabinets">
       {tickets.length === 0 ? <p className="text-sm text-slate-500">Aucun ticket.</p> : <div className="space-y-4">{tickets.map((ticket) => <form key={ticket.id} onSubmit={(event) => { event.preventDefault(); void saveTicket(ticket, event.currentTarget); }} className="space-y-3 rounded-xl border border-line p-4">
-        <div className="flex flex-wrap justify-between gap-2"><div><p className="font-bold text-ink">{ticket.subject}</p><p className="text-xs text-slate-500">{ticket.tenantName} · {ticket.createdByName ?? ticket.createdByEmail ?? "Compte cabinet"} · {formatDate(ticket.createdAt)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs">{ticket.priority} · {ticket.status}</span></div>
+        <div className="flex flex-wrap justify-between gap-2"><div><p className="font-bold text-ink">{ticket.subject}</p><p className="text-sm text-slate-600">{ticket.tenantName} · {ticket.createdByName ?? ticket.createdByEmail ?? "Compte cabinet"} · {formatDate(ticket.createdAt)}</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-sm font-medium text-slate-700">{ticket.priority} · {ticket.status}</span></div>
         <p className="whitespace-pre-wrap text-sm text-slate-700">{ticket.description}</p>
         <div className="grid gap-3 md:grid-cols-[12rem_1fr_auto]">
           <Field label="Statut"><select name="status" defaultValue={ticket.status} className={inputClass}><option value="OPEN">Ouvert</option><option value="IN_PROGRESS">En cours</option><option value="CLOSED">Clos</option></select></Field>
@@ -316,10 +353,14 @@ export function PlatformDashboardView() {
         </form>
       </Panel>
       <Panel title="Historique des sauvegardes et incidents">
-        <div className="space-y-3">{operations.map((event) => <article key={event.id} className="rounded-lg border border-line p-3">
-          <div className="flex flex-wrap justify-between gap-2"><p className="font-semibold text-ink">{event.eventType === "BACKUP" ? "Sauvegarde" : "Incident"} · {event.summary}</p><span className="text-xs text-slate-500">{event.status}</span></div>
-          <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{event.details}</p><p className="mt-1 text-xs text-slate-500">{formatDate(event.occurredAt)} · {event.source} · {event.recordedBy ?? "Opérateur"}</p>
-        </article>)}</div>
+        {operations.length === 0 ? (
+          <p className="text-sm text-slate-500">Aucun rapport d’incident ou de sauvegarde enregistré.</p>
+        ) : (
+          <div className="space-y-3">{operations.map((event) => <article key={event.id} className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="flex flex-wrap justify-between gap-2"><p className="font-semibold text-ink">{event.eventType === "BACKUP" ? "Sauvegarde" : "Incident"} · {event.summary}</p><span className="text-sm font-medium text-slate-600">{event.status}</span></div>
+            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{event.details || "Aucun détail fourni."}</p><p className="mt-2 text-sm text-slate-600">{formatDate(event.occurredAt)} · {event.source} · {event.recordedBy ?? "Opérateur"}</p>
+          </article>)}</div>
+        )}
       </Panel>
     </div>}
 
@@ -331,11 +372,13 @@ export function PlatformDashboardView() {
         <button className={buttonClass}>Enregistrer les paramètres</button>
       </form>
     </Panel>}
+      </div>
+    </div>
   </div>;
 }
 
 function Stat({ label, value }: { label: string; value: number }) {
-  return <div className="rounded-2xl border border-line bg-white p-5 shadow-sm"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-bold text-ink">{value}</p></div>;
+  return <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-200/60"><p className="text-sm font-medium text-slate-600">{label}</p><p className="mt-3 text-3xl font-bold text-slate-950">{value}</p></div>;
 }
 
 function TenantRow({ tenant, plans, save }: {
@@ -348,7 +391,7 @@ function TenantRow({ tenant, plans, save }: {
   const [subscriptionStatus, setSubscriptionStatus] = useState(tenant.subscriptionStatus ?? "TRIAL");
   const [isActive, setIsActive] = useState(Boolean(tenant.isActive));
   return <tr className="border-b border-line/70 align-top last:border-0">
-    <td className="py-3 pr-3"><input aria-label="Nom du cabinet" value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-0`} /><p className="mt-1 text-xs text-slate-500">{tenant.ownerName ?? "Médecin non renseigné"} · {tenant.ownerEmail ?? ""}</p></td>
+    <td className="py-3 pr-3"><input aria-label="Nom du cabinet" value={name} onChange={(event) => setName(event.target.value)} className={`${inputClass} mt-0`} /><p className="mt-1 text-sm text-slate-600">{tenant.ownerName ?? "Médecin non renseigné"} · {tenant.ownerEmail ?? ""}</p></td>
     <td className="py-3 pr-3"><select value={planCode} onChange={(event) => setPlanCode(event.target.value)} className={inputClass}>{plans.map((plan) => <option key={plan.planCode} value={plan.planCode}>{plan.planCode}{plan.isActive ? "" : " (inactive)"}</option>)}</select></td>
     <td className="py-3 pr-3"><select value={subscriptionStatus} onChange={(event) => setSubscriptionStatus(event.target.value)} className={inputClass}><option value="TRIAL">Essai</option><option value="ACTIVE">Actif</option><option value="PAST_DUE">Impayé</option><option value="CANCELED">Annulé</option></select></td>
     <td className="py-3 pr-3"><label className="flex items-center gap-2 pt-2 text-sm"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} />Actif</label></td>

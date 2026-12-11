@@ -6,10 +6,21 @@ import * as service from "@/server/modules/patients/patients.service";
 import { PatientConsultationsView } from "@/features/patients/components/PatientConsultationsView";
 import type { PatientDetail } from "@/features/patients/types";
 
-export default async function PatientConsultationsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+type PageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function PatientConsultationsPage({ params, searchParams }: PageProps) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const patientId = Number(id);
   if (!Number.isSafeInteger(patientId) || patientId < 1) notFound();
+  const consultationQuery = query.consultationId;
+  const rawConsultationId = Array.isArray(consultationQuery) ? consultationQuery[0] : consultationQuery;
+  const parsedConsultationId = Number(rawConsultationId);
+  const initialConsultationId = Number.isSafeInteger(parsedConsultationId) && parsedConsultationId > 0
+    ? parsedConsultationId
+    : null;
 
   const session = await getSession();
   if (!session) redirect("/login");
@@ -23,5 +34,5 @@ export default async function PatientConsultationsPage({ params }: { params: Pro
     throw error;
   }
 
-  return <PatientConsultationsView patient={patient} />;
+  return <PatientConsultationsView patient={patient} initialConsultationId={initialConsultationId} />;
 }

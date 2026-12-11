@@ -31,27 +31,33 @@ export default function PlatformLoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <form onSubmit={submit} className="w-full max-w-md space-y-5 rounded-2xl border border-line bg-white p-7 shadow-sm">
+    <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 p-4">
+      <form onSubmit={submit} className="w-full max-w-lg space-y-6 rounded-3xl border border-white/60 bg-white p-8 shadow-2xl shadow-slate-950/30 md:p-10">
         <div>
-          <p className="text-sm font-bold uppercase tracking-widest text-accent">DentaClinic</p>
-          <h1 className="mt-2 text-2xl font-bold text-ink">Portail super-admin</h1>
-          <p className="mt-1 text-sm text-slate-500">Administration commerciale et infrastructure de la plateforme.</p>
+          <div className="mb-6 flex items-center gap-3">
+            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent text-base font-black text-white shadow-sm">DF</span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">DentaClinic</p>
+              <p className="mt-1 text-sm font-semibold text-slate-600">Administration plateforme</p>
+            </div>
+          </div>
+          <h1 className="text-3xl font-bold tracking-tight text-slate-950">Portail super-admin</h1>
+          <p className="mt-2 text-base leading-6 text-slate-600">Gérez les cabinets, les abonnements, le support et les opérations de la plateforme.</p>
         </div>
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-semibold text-slate-700">
           E-mail
-          <input required type="email" name="email" autoComplete="username" className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 outline-none focus:border-accent" />
+          <input required type="email" name="email" autoComplete="username" className="mt-2 min-h-12 w-full rounded-xl border border-slate-200 px-4 py-3 text-base outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15" />
         </label>
-        <label className="block text-sm font-medium text-slate-700">
+        <label className="block text-sm font-semibold text-slate-700">
           Mot de passe
-          <input required type="password" name="password" autoComplete="current-password" className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 outline-none focus:border-accent" />
+          <input required type="password" name="password" autoComplete="current-password" className="mt-2 min-h-12 w-full rounded-xl border border-slate-200 px-4 py-3 text-base outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15" />
         </label>
-        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-        <button disabled={loading} className="min-h-11 w-full rounded-lg bg-accent px-4 py-2 font-semibold text-white disabled:opacity-50">
+        {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+        <button disabled={loading} className="min-h-12 w-full rounded-xl bg-accent px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-accent/90 disabled:opacity-50">
           {loading ? "Connexion…" : "Se connecter"}
         </button>
-        <p className="text-xs text-slate-500">Compte super-admin distinct des comptes de cabinet. Aucun accès aux dossiers patients.</p>
-        <p className="text-center text-sm text-slate-500">Vous cherchez la connexion d’un cabinet ? <Link href="/login" className="font-semibold text-accent hover:underline">Connexion cabinet</Link></p>
+        <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">Compte super-admin distinct des comptes de cabinet. Aucun accès aux dossiers patients.</p>
+        <p className="text-center text-sm text-slate-600">Vous cherchez la connexion d’un cabinet ? <Link href="/login" className="font-semibold text-accent hover:underline">Connexion cabinet</Link></p>
       </form>
     </main>
   );

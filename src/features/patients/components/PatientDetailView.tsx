@@ -295,6 +295,7 @@ type ClinicalConsultation = {
   treatment: string | null;
   recommendations: string | null;
   practitioner: string;
+  recordings: Array<{ id: number }>;
 };
 
 type TreatmentFinance = {
@@ -314,8 +315,8 @@ type FinanceDetails = {
 };
 type PractitionerOption = { id: number; name: string };
 type AppointmentStatus = "PENDING" | "ARRIVED" | "IN_CONSULTATION" | "COMPLETED" | "CANCELLED" | "NO_SHOW";
-type LeftPatientBlock = "medical" | "consultations" | "odontogram" | "documents" | "audio" | "treatment";
-const DEFAULT_LEFT_PATIENT_BLOCKS: LeftPatientBlock[] = ["medical", "consultations", "odontogram", "treatment"];
+type LeftPatientBlock = "medical" | "odontogram" | "documents" | "audio" | "treatment";
+const DEFAULT_LEFT_PATIENT_BLOCKS: LeftPatientBlock[] = ["medical", "odontogram", "treatment"];
 
 function toMilli(value: string | number) {
   const amount = Number(value);
@@ -345,6 +346,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [savingDentition, setSavingDentition] = useState(false);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [clinicalConsultations, setClinicalConsultations] = useState<ClinicalConsultation[]>([]);
+  const [consultationDocumentCounts, setConsultationDocumentCounts] = useState<Record<number, number>>({});
   const [selectedTreatmentHistoryId, setSelectedTreatmentHistoryId] = useState<number | null>(null);
   const [updatingTreatmentId, setUpdatingTreatmentId] = useState<number | null>(null);
   const [plannedConsultationDrafts, setPlannedConsultationDrafts] = useState<Record<number, string>>({});
@@ -574,6 +576,30 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       })
       .catch((loadError: unknown) => {
         if (active) setError(loadError instanceof Error ? loadError.message : "Chargement de l’historique des consultations impossible.");
+      });
+    return () => { active = false; };
+  }, [p.id]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/patients/${p.id}/documents`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error ?? "Chargement des documents médicaux impossible.");
+        return body as { data: Array<{ consultationId: number | null }> };
+      })
+      .then(({ data }) => {
+        if (!active) return;
+        const counts: Record<number, number> = {};
+        for (const document of data) {
+          if (document.consultationId !== null) {
+            counts[document.consultationId] = (counts[document.consultationId] ?? 0) + 1;
+          }
+        }
+        setConsultationDocumentCounts(counts);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Chargement des documents médicaux impossible.");
       });
     return () => { active = false; };
   }, [p.id]);
@@ -917,6 +943,10 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
     setClinicalConsultations((body as { data: ClinicalConsultation[] }).data.filter((item) => item.source === "clinical"));
   }
 
+  function openConsultationDetails(consultationId: number) {
+    router.push(`/patients/${p.id}/consultations?consultationId=${consultationId}`);
+  }
+
   async function updateTreatmentStatus(treatmentId: number, status: Treatment["status"]) {
     setUpdatingTreatmentId(treatmentId);
     setError("");
@@ -1026,12 +1056,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
     : 0;
   const allTreatmentsCompleted = treatments.length > 0 && treatments.every((item) => item.status === "Terminé");
   const displayedTreatmentProgress = allTreatmentsCompleted ? 100 : treatmentProgress;
-  const selectedHistoryTreatment = treatments.find((item) => item.id === selectedTreatmentHistoryId) ?? null;
-  const historyConsultations = clinicalConsultations
-    .filter((consultation) => selectedTreatmentHistoryId === null || consultation.treatmentId === selectedTreatmentHistoryId)
-    .sort((first, second) =>
-      second.consultationDate.localeCompare(first.consultationDate) || second.id - first.id,
-    );
   const agreedPriceChanged = selectedFinance !== null
     && toMilli(priceForm.totalAgreed) !== toMilli(selectedFinance.totalAgreed);
   const orderedClinicalStatuses = [...new Map(
@@ -1156,26 +1180,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
           </Card>
           </div>
 
-          <div {...leftBlockDragProps("consultations")} className="cursor-grab active:cursor-grabbing">
-            <Card>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-ink">Consultations</h2>
-                  <p className="mt-1 text-xs text-slate-400">Historique, prochaine consultation, documents et enregistrements audio.</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-400" title="Glisser pour déplacer">⋮⋮</span>
-                  <button type="button" onClick={() => { setConsultationForm((current) => ({ ...current, treatmentId: "" })); setConsultationOpen(true); }} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
-                    Nouvelle
-                  </button>
-                  <button type="button" onClick={() => router.push(`/patients/${p.id}/consultations`)} className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10">
-                    Détails
-                  </button>
-                </div>
-              </div>
-            </Card>
-          </div>
-
           <div {...leftBlockDragProps("odontogram")} className="cursor-grab active:cursor-grabbing">
             <Card>
               <div className="mb-3 flex items-start justify-between">
@@ -1206,7 +1210,18 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
           <Card className="min-h-51.25">
             <div className="flex items-start justify-between">
               <div><h2 className="text-base font-bold text-ink">Plan de traitement</h2><p className="text-xs text-slate-400">Étapes de soins actives</p></div>
-              <button type="button" onClick={() => setTreatmentOpen(true)} className="flex items-center gap-1 text-xs font-semibold text-accent"><Icon name="plus" size={12} /> Ajouter</button>
+              <div className="flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setConsultationForm((current) => ({ ...current, treatmentId: "" })); setConsultationOpen(true); }}
+                  className="rounded-lg border border-accent/30 bg-accent/5 px-2.5 py-1.5 text-sm font-semibold text-accent hover:bg-accent/10"
+                >
+                  Nouvelle consultation
+                </button>
+                <button type="button" onClick={() => setTreatmentOpen(true)} className="flex items-center gap-1 text-sm font-semibold text-accent">
+                  <Icon name="plus" size={14} /> Ajouter un acte
+                </button>
+              </div>
             </div>
             <div className="mt-3 h-1 rounded-full bg-slate-100"><div className="h-1 rounded-full bg-accent transition-all" style={{ width: `${displayedTreatmentProgress}%` }} /></div>
             <p className="mt-2 text-xs text-slate-400">{displayedTreatmentProgress}% du plan réalisé</p>
@@ -1237,7 +1252,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                         <div className="min-w-0">
                           <button
                             type="button"
-                            aria-pressed={selectedTreatmentHistoryId === item.id}
+                            aria-expanded={selectedTreatmentHistoryId === item.id}
                             onClick={() => setSelectedTreatmentHistoryId((current) => current === item.id ? null : item.id)}
                             className="wrap-break-word text-left text-sm font-semibold text-ink hover:text-accent"
                           >
@@ -1295,32 +1310,60 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                     </form>
                     <div className="mt-3 border-t border-line pt-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-slate-600">Consultations liées · {linkedConsultations.length}/{item.plannedConsultations}</p>
+                        <button
+                          type="button"
+                          aria-expanded={selectedTreatmentHistoryId === item.id}
+                          onClick={() => setSelectedTreatmentHistoryId((current) => current === item.id ? null : item.id)}
+                          className="text-sm font-semibold text-accent hover:underline"
+                        >
+                          {selectedTreatmentHistoryId === item.id ? "Masquer l’historique" : "Afficher l’historique"} · {linkedConsultations.length}/{item.plannedConsultations}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
                             setConsultationForm((current) => ({ ...current, treatmentId: String(item.id) }));
                             setConsultationOpen(true);
                           }}
-                          className="text-xs font-semibold text-accent hover:underline"
+                          className="text-sm font-semibold text-accent hover:underline"
                         >
                           Ajouter une consultation
                         </button>
                       </div>
-                      {linkedConsultations.length === 0 ? (
-                        <p className="mt-2 text-xs text-slate-400">Aucune consultation liée à cet acte.</p>
-                      ) : (
-                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto">
-                          {linkedConsultations.map((consultation) => (
-                            <li key={consultation.id} className="rounded-lg bg-slate-50 px-3 py-2">
-                              <p className="text-xs font-semibold text-ink">{formatDate(consultation.consultationDate)} · {consultation.consultationType}</p>
-                              <p className="mt-1 text-[11px] text-slate-500">{consultation.practitioner}</p>
-                              {(consultation.diagnosis || consultation.treatment) && (
-                                <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{[consultation.diagnosis, consultation.treatment].filter(Boolean).join(" · ")}</p>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
+                      {selectedTreatmentHistoryId === item.id && (
+                        linkedConsultations.length === 0 ? (
+                          <p className="mt-2 text-sm text-slate-500">Aucune consultation liée à cet acte.</p>
+                        ) : (
+                          <ul className="mt-2 max-h-52 space-y-2 overflow-y-auto">
+                            {linkedConsultations.map((consultation) => (
+                              <li key={consultation.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => openConsultationDetails(consultation.id)}
+                                  className="w-full rounded-lg bg-slate-50 px-3 py-2 text-left transition hover:bg-accent/5"
+                                >
+                                  <p className="text-sm font-semibold text-ink">{formatDate(consultation.consultationDate)} · {consultation.consultationType}</p>
+                                  <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                                    <span>{consultation.practitioner}</span>
+                                    {consultation.recordings.length > 0 && (
+                                      <span className="rounded-full bg-blue-50 px-2 py-1 font-semibold text-blue-700">
+                                        Vocal enregistré · {consultation.recordings.length}
+                                      </span>
+                                    )}
+                                    {(consultationDocumentCounts[consultation.id] ?? 0) > 0 && (
+                                      <span className="rounded-full bg-emerald-50 px-2 py-1 font-semibold text-emerald-700">
+                                        Document ajouté · {consultationDocumentCounts[consultation.id]}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(consultation.diagnosis || consultation.treatment) && (
+                                    <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-slate-600">{[consultation.diagnosis, consultation.treatment].filter(Boolean).join(" · ")}</p>
+                                  )}
+                                  <span className="mt-1 block text-sm font-semibold text-accent">Ouvrir la consultation</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )
                       )}
                     </div>
                     {finance && (
@@ -1350,39 +1393,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               <Info label="Total payé" value={financeLoading ? "…" : formatMoney(paidTotal)} />
               <Info label="Créance" value={financeLoading ? "…" : <span className="text-amber-600">{formatMoney(remainingTotal)}</span>} />
             </div>
-          </Card>
-          <Card>
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="text-base font-bold text-ink">Historique des consultations</h2>
-                <p className="text-xs text-slate-400">{selectedHistoryTreatment ? `Acte : ${selectedHistoryTreatment.treatment}` : "Toutes les consultations cliniques du patient"}</p>
-              </div>
-              {selectedHistoryTreatment && (
-                <button type="button" onClick={() => setSelectedTreatmentHistoryId(null)} className="text-xs font-semibold text-accent">
-                  Tout voir
-                </button>
-              )}
-            </div>
-            {historyConsultations.length === 0 ? (
-              <p className="mt-4 rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
-                {selectedHistoryTreatment ? "Aucune consultation liée à cet acte." : "Aucune consultation clinique enregistrée."}
-              </p>
-            ) : (
-              <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                {historyConsultations.map((consultation) => (
-                  <li key={consultation.id} className="flex gap-3 rounded-lg bg-slate-50 px-3 py-2">
-                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent ring-4 ring-accent/10" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-ink">{formatDate(consultation.consultationDate)} · {consultation.consultationType}</p>
-                      <p className="mt-1 text-[11px] text-slate-500">{consultation.practitioner}</p>
-                      {(consultation.diagnosis || consultation.treatment) && (
-                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{[consultation.diagnosis, consultation.treatment].filter(Boolean).join(" · ")}</p>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
           </Card>
           <Card>
             <h2 className="text-base font-bold text-ink">Coordonnées</h2><p className="text-xs text-slate-400">Informations administratives</p>

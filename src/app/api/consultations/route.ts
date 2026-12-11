@@ -5,9 +5,11 @@ import { getPool } from "@/server/db";
 import { nextDocumentNumber } from "@/server/numbering";
 import { audit } from "@/server/audit";
 import { ensureConsultationRecordingsTable } from "@/server/modules/consultations/recordings";
+import { ensureTreatmentFinanceTables } from "@/server/modules/patients/treatment-finances";
 
 const consultationSchema = z.object({
   patientId: z.number().int().positive(),
+  treatmentId: z.number().int().positive().nullable().optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.string().trim().min(1).max(255),
   diagnosis: z.string().trim().max(4000).default(""),
@@ -23,6 +25,7 @@ async function ensureConsultationsTable() {
       id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
       tenant_id BIGINT UNSIGNED NOT NULL,
       patient_id BIGINT UNSIGNED NOT NULL,
+      treatment_id BIGINT UNSIGNED NULL,
       consultation_number VARCHAR(40) NOT NULL,
       consultation_date DATE NOT NULL,
       reason VARCHAR(255) NOT NULL,
@@ -37,6 +40,14 @@ async function ensureConsultationsTable() {
       UNIQUE KEY tenant_consultation_number (tenant_id, consultation_number)
     ) ENGINE=InnoDB
   `);
+  const columns = await getPool().query(
+    `SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'patient_consultations'
+        AND COLUMN_NAME = 'treatment_id'`,
+  );
+  if (!columns.length) {
+    await getPool().query("ALTER TABLE patient_consultations ADD COLUMN treatment_id BIGINT UNSIGNED NULL AFTER patient_id");
+  }
 }
 
 export const GET = withAuth(async (request, session) => {
@@ -47,12 +58,16 @@ export const GET = withAuth(async (request, session) => {
   }
   await ensureConsultationsTable();
   await ensureConsultationRecordingsTable();
+  await ensureTreatmentFinanceTables();
   const [appointmentRows, consultationRows] = await Promise.all([
     getPool().query(
     `SELECT a.id,
             a.appointment_number AS consultationNumber,
             'appointment' AS source,
             a.patient_id AS patientId,
+            NULL AS treatmentId,
+            NULL AS linkedTreatment,
+            NULL AS treatmentStatus,
             CONCAT(p.first_name, ' ', p.last_name) AS patientName,
             p.patient_number AS patientNumber,
             p.phone AS patientPhone,
@@ -83,6 +98,9 @@ export const GET = withAuth(async (request, session) => {
               c.consultation_number AS consultationNumber,
               'clinical' AS source,
               c.patient_id AS patientId,
+              c.treatment_id AS treatmentId,
+              t.treatment AS linkedTreatment,
+              t.status AS treatmentStatus,
               CONCAT(p.first_name, ' ', p.last_name) AS patientName,
               p.patient_number AS patientNumber,
               p.phone AS patientPhone,
@@ -99,6 +117,8 @@ export const GET = withAuth(async (request, session) => {
               COALESCE(u.full_name, 'Praticien') AS practitioner
          FROM patient_consultations c
          INNER JOIN patients p ON p.id = c.patient_id AND p.tenant_id = c.tenant_id
+         LEFT JOIN patient_treatments t ON t.id = c.treatment_id
+           AND t.tenant_id = c.tenant_id AND t.patient_id = c.patient_id
          LEFT JOIN users u ON u.id = c.created_by AND u.tenant_id = c.tenant_id
         WHERE c.tenant_id = ?
           AND (? IS NULL OR c.patient_id = ?)
@@ -161,20 +181,42 @@ export const POST = withAuth(
     const parsed = consultationSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Données de consultation invalides.");
     await ensureConsultationsTable();
+    await ensureTreatmentFinanceTables();
     const data = await withTransaction(async (connection) => {
       const patients = await connection.query(
         "SELECT id FROM patients WHERE id = ? AND tenant_id = ? AND deleted_at IS NULL LIMIT 1 FOR UPDATE",
         [parsed.data.patientId, session.tenantId],
       );
       if (!patients.length) throw new HttpError(404, "Patient introuvable.");
+      if (parsed.data.treatmentId) {
+        const treatments = await connection.query(
+          `SELECT id, status FROM patient_treatments
+            WHERE id = ? AND tenant_id = ? AND patient_id = ? LIMIT 1 FOR UPDATE`,
+          [parsed.data.treatmentId, session.tenantId, parsed.data.patientId],
+        );
+        if (!treatments.length) throw new HttpError(404, "Acte introuvable pour ce patient.");
+        if (treatments[0].status === "À faire") {
+          await connection.query(
+            `UPDATE patient_treatments SET status = 'En cours'
+              WHERE id = ? AND tenant_id = ? AND patient_id = ?`,
+            [parsed.data.treatmentId, session.tenantId, parsed.data.patientId],
+          );
+          await audit(connection, session.tenantId, session.userId, "UPDATE", "patient_treatment", parsed.data.treatmentId, {
+            previous_status: "À faire",
+            status: "En cours",
+            reason: "Première consultation liée à l’acte.",
+          });
+        }
+      }
       const number = await nextDocumentNumber(connection, session.tenantId, "consultation", "CONS", 5);
       const result = await connection.query(
         `INSERT INTO patient_consultations
-          (tenant_id, patient_id, consultation_number, consultation_date, reason, diagnosis,
+          (tenant_id, patient_id, treatment_id, consultation_number, consultation_date, reason, diagnosis,
            anamnesis, treatment, recommendations, next_appointment_date, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
-          session.tenantId, parsed.data.patientId, number, parsed.data.date, parsed.data.reason,
+          session.tenantId, parsed.data.patientId, parsed.data.treatmentId ?? null,
+          number, parsed.data.date, parsed.data.reason,
           parsed.data.diagnosis || null, parsed.data.anamnesis || null, parsed.data.treatment || null,
           parsed.data.recommendations || null, parsed.data.nextAppointmentDate, session.userId,
         ],
@@ -182,6 +224,7 @@ export const POST = withAuth(
       await audit(connection, session.tenantId, session.userId, "CREATE", "patient_consultation", result.insertId, {
         consultation_number: number,
         patient_id: parsed.data.patientId,
+        treatment_id: parsed.data.treatmentId ?? null,
       });
       return { id: result.insertId, consultationNumber: number };
     });

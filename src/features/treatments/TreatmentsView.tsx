@@ -15,7 +15,7 @@ import type { PatientListItem } from "@/features/patients/types";
 type Treatment = {
   id: number; patientId: number; patientName: string; patientNumber: string; phase: string;
   treatment: string; teeth: string | null; amount: string | number;
-  status: "À faire" | "En cours" | "Terminé"; dentist: string; plannedDate: string;
+  status: "À faire" | "En cours" | "Terminé"; dentist: string; plannedDate: string; plannedConsultations: number;
 };
 type TreatmentCatalogGroup = { label: string; options: string[] };
 
@@ -41,7 +41,7 @@ export function TreatmentsView() {
   const [importing, setImporting] = useState(false);
   const [message, setMessage] = useState("");
   const importInputRef = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({ patientId: "", phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire" as Treatment["status"], dentist: "", plannedDate: new Date().toISOString().slice(0, 10) });
+  const [form, setForm] = useState({ patientId: "", phase: "Phase 1", treatment: "", teeth: "", amount: "", plannedConsultations: "1", status: "À faire" as Treatment["status"], dentist: "", plannedDate: new Date().toISOString().slice(0, 10) });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,11 +110,11 @@ export function TreatmentsView() {
     }
     setSaving(true);
     try {
-      const response = await fetch(`/api/patients/${form.patientId}/treatments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, amount: Number(form.amount) || 0 }) });
+      const response = await fetch(`/api/patients/${form.patientId}/treatments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...form, amount: Number(form.amount) || 0, plannedConsultations: Number(form.plannedConsultations) }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Enregistrement impossible.");
       setModalOpen(false);
-      setForm((current) => ({ ...current, treatment: "", teeth: "", amount: "" }));
+      setForm((current) => ({ ...current, treatment: "", teeth: "", amount: "", plannedConsultations: "1" }));
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Enregistrement impossible.");
@@ -168,7 +168,7 @@ export function TreatmentsView() {
   }
 
   function exportCsv() {
-    const headers = ["patientNumber", "phase", "treatment", "teeth", "amount", "status", "dentist", "plannedDate"];
+    const headers = ["patientNumber", "phase", "treatment", "teeth", "amount", "plannedConsultations", "status", "dentist", "plannedDate"];
     const escapeCsv = (value: string | number) => {
       let text = String(value ?? "");
       if (/^[=+\-@]/.test(text)) text = `'${text}`;
@@ -180,6 +180,7 @@ export function TreatmentsView() {
       item.treatment,
       item.teeth ?? "",
       item.amount,
+      item.plannedConsultations,
       item.status,
       item.dentist,
       item.plannedDate,
@@ -217,12 +218,16 @@ export function TreatmentsView() {
           const status = row.status as Treatment["status"];
           const dentist = row.dentist;
           const plannedDate = row.planneddate ?? row.date;
+          const plannedConsultations = Number(row.plannedconsultations || "1");
 
           if (!patient) throw new Error(label("Patient introuvable.", "المريض غير موجود."));
           if (!phase || !treatment || !dentist || !plannedDate || !/^\d{4}-\d{2}-\d{2}$/.test(plannedDate)) {
             throw new Error(label("Données obligatoires invalides.", "بيانات إلزامية غير صالحة."));
           }
           if (!Number.isFinite(amount) || amount < 0) throw new Error(label("Montant invalide.", "المبلغ غير صالح."));
+          if (!Number.isInteger(plannedConsultations) || plannedConsultations < 1) {
+            throw new Error(label("Nombre de consultations prévues invalide.", "عدد الاستشارات المخطط لها غير صالح."));
+          }
           if (!["À faire", "En cours", "Terminé"].includes(status)) {
             throw new Error(label("Statut invalide.", "الحالة غير صالحة."));
           }
@@ -238,6 +243,7 @@ export function TreatmentsView() {
               status,
               dentist,
               plannedDate,
+              plannedConsultations,
             }),
           });
           const body = await response.json();
@@ -283,7 +289,7 @@ export function TreatmentsView() {
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm"><div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-5"><div><h2 className="font-bold text-ink">{label("Plan de traitement", "خطة العلاج")}</h2><p className="mt-1 text-xs text-slate-400">{label("Par patient · statut · praticien", "حسب المريض · الحالة · الممارس")}</p></div><div className="flex gap-2"><select value={patientFilter} onChange={(event) => setPatientFilter(event.target.value)} className="rounded-lg border border-line px-3 py-2 text-xs"><option value="">{label("Tous les patients", "كل المرضى")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="rounded-lg border border-line px-3 py-2 text-xs"><option value="">{label("Tous les statuts", "كل الحالات")}</option>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></div></div>{loading ? <p className="p-8 text-center text-sm text-slate-400">{t("common.loading")}</p> : filtered.length === 0 ? <p className="p-8 text-center text-sm text-slate-400">{label("Aucun traitement enregistré.", "لا توجد علاجات مسجلة.")}</p> : <div>{phases.map((phase) => <div key={phase}><div className="flex justify-between border-b border-line bg-slate-50 px-5 py-3 text-xs font-semibold text-ink"><span>{phase}</span><span className="text-slate-400">{filtered.filter((item) => item.phase === phase).length} acte(s)</span></div>{filtered.filter((item) => item.phase === phase).map((item) => <div key={item.id} className="grid items-center gap-3 border-b border-line px-5 py-4 text-xs md:grid-cols-[minmax(180px,1.5fr)_70px_100px_80px_100px]"><div><p className="font-semibold text-ink">{item.treatment}</p><p className="mt-1 text-[10px] text-slate-400">{item.patientName} · {item.dentist}</p></div><span className="text-slate-500">{item.teeth || "—"}</span><span className={`rounded-full px-2 py-1 text-center font-semibold ${statusStyles[item.status]}`}>{item.status}</span><span className="font-semibold text-slate-600">{formatMoney(Number(item.amount))}</span><span className="text-slate-500">{formatDate(item.plannedDate, undefined, locale)}</span></div>)}</div>)}</div>}</section>
       <section className="rounded-2xl border border-line bg-white p-5 shadow-sm"><h2 className="font-bold text-ink">{label("Phases types", "مراحل العلاج")}</h2><p className="mt-1 text-xs text-slate-400">{label("Progression des soins", "تقدم الرعاية")}</p><div className="mt-5 space-y-3">{phaseCounts.map((item, index) => <div key={item.phase} className="flex items-center gap-3 border-b border-line pb-3"><span className="grid h-6 w-6 place-items-center rounded-md bg-accent/10 text-[10px] font-bold text-accent">{String(index + 1).padStart(2, "0")}</span><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-ink">{item.phase}</p><p className="mt-1 text-[10px] text-slate-400">{item.count} acte(s)</p></div></div>)}{phaseCounts.length === 0 && <p className="py-6 text-sm text-slate-400">{label("Aucune phase.", "لا توجد مراحل.")}</p>}</div><p className="mt-5 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-700">{label("Les plans et tarifs sont établis et validés par le praticien.", "يتم إعداد الخطط والتعريفات واعتمادها من قبل الممارس.")}</p></section>
     </div>
-    {modalOpen && <Modal title={label("Ajouter un acte", "إضافة علاج")} onClose={() => setModalOpen(false)}><form onSubmit={saveTreatment} className="space-y-4"><Field label={label("Patient", "المريض")}><select required value={form.patientId} onChange={(event) => setForm({ ...form, patientId: event.target.value })} className="input"><option value="">{label("Sélectionner", "اختر")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select></Field><div className="grid gap-3 sm:grid-cols-2"><Field label={label("Phase", "المرحلة")}><input required maxLength={80} className="input" value={form.phase} onChange={(event) => setForm({ ...form, phase: event.target.value })} /></Field><Field label={label("Acte / traitement", "العلاج")}><SearchableInput required allowCustom={false} className="input" value={form.treatment} onChange={(treatment) => setForm((current) => ({ ...current, treatment }))} options={[]} groups={treatmentGroups} placeholder={label("Rechercher un acte", "ابحث عن علاج")} /></Field><Field label={label("Dent(s)", "السن")}><ToothPicker value={form.teeth} onChange={(teeth) => setForm((current) => ({ ...current, teeth }))} /></Field><Field label={label("Montant", "المبلغ")}><input required type="number" min="0" step="0.001" className="input" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></Field><Field label={label("Statut", "الحالة")}><select className="input" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as Treatment["status"] })}>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></Field><Field label={label("Date prévue", "التاريخ المتوقع")}><input required type="date" className="input" value={form.plannedDate} onChange={(event) => setForm({ ...form, plannedDate: event.target.value })} /></Field></div><Field label={label("Praticien", "الممارس")}><select required className="input" value={form.dentist} onChange={(event) => setForm((current) => ({ ...current, dentist: event.target.value }))} disabled={loading || practitionerOptions.length === 0}><option value="">{label(loading ? "Chargement…" : practitionerOptions.length ? "Sélectionner un praticien" : "Aucun praticien disponible", loading ? "جارٍ التحميل..." : practitionerOptions.length ? "اختر ممارساً" : "لا يوجد ممارسون")}</option>{practitionerOptions.map((practitioner) => <option key={practitioner}>{practitioner}</option>)}</select></Field><div className="flex justify-end gap-2"><Button type="button" onClick={() => setModalOpen(false)}>{t("common.cancel")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? t("form.saving") : t("common.save")}</Button></div></form></Modal>}
+    {modalOpen && <Modal title={label("Ajouter un acte", "إضافة علاج")} onClose={() => setModalOpen(false)}><form onSubmit={saveTreatment} className="space-y-4"><Field label={label("Patient", "المريض")}><select required value={form.patientId} onChange={(event) => setForm({ ...form, patientId: event.target.value })} className="input"><option value="">{label("Sélectionner", "اختر")}</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.firstName} {patient.lastName}</option>)}</select></Field><div className="grid gap-3 sm:grid-cols-2"><Field label={label("Phase", "المرحلة")}><input required maxLength={80} className="input" value={form.phase} onChange={(event) => setForm({ ...form, phase: event.target.value })} /></Field><Field label={label("Acte / traitement", "العلاج")}><SearchableInput required allowCustom={false} className="input" value={form.treatment} onChange={(treatment) => setForm((current) => ({ ...current, treatment }))} options={[]} groups={treatmentGroups} placeholder={label("Rechercher un acte", "ابحث عن علاج")} /></Field><Field label={label("Dent(s)", "السن")}><ToothPicker value={form.teeth} onChange={(teeth) => setForm((current) => ({ ...current, teeth }))} /></Field>    <Field label={label("Montant", "المبلغ")}><input required type="number" min="0" step="0.001" className="input" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></Field><Field label={label("Consultations prévues", "الاستشارات المخطط لها")}><input required type="number" min="1" step="1" className="input" value={form.plannedConsultations} onChange={(event) => setForm({ ...form, plannedConsultations: event.target.value })} /></Field><Field label={label("Statut", "الحالة")}><select className="input" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as Treatment["status"] })}>{["À faire", "En cours", "Terminé"].map((status) => <option key={status}>{status}</option>)}</select></Field><Field label={label("Date prévue", "التاريخ المتوقع")}><input required type="date" className="input" value={form.plannedDate} onChange={(event) => setForm({ ...form, plannedDate: event.target.value })} /></Field></div><Field label={label("Praticien", "الممارس")}><select required className="input" value={form.dentist} onChange={(event) => setForm((current) => ({ ...current, dentist: event.target.value }))} disabled={loading || practitionerOptions.length === 0}><option value="">{label(loading ? "Chargement…" : practitionerOptions.length ? "Sélectionner un praticien" : "Aucun praticien disponible", loading ? "جارٍ التحميل..." : practitionerOptions.length ? "اختر ممارساً" : "لا يوجد ممارسون")}</option>{practitionerOptions.map((practitioner) => <option key={practitioner}>{practitioner}</option>)}</select></Field><div className="flex justify-end gap-2"><Button type="button" onClick={() => setModalOpen(false)}>{t("common.cancel")}</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? t("form.saving") : t("common.save")}</Button></div></form></Modal>}
   </div>;
 }
 

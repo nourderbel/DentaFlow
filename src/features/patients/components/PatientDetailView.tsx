@@ -281,8 +281,21 @@ type Treatment = {
   status: "À faire" | "En cours" | "Terminé";
   dentist: string;
   plannedDate: string;
+  plannedConsultations: number;
 };
 type TreatmentCatalogGroup = { label: string; options: string[] };
+
+type ClinicalConsultation = {
+  id: number;
+  source: "appointment" | "clinical";
+  treatmentId: number | null;
+  consultationDate: string;
+  consultationType: string;
+  diagnosis: string | null;
+  treatment: string | null;
+  recommendations: string | null;
+  practitioner: string;
+};
 
 type TreatmentFinance = {
   treatmentId: number;
@@ -331,6 +344,11 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [patientDentition, setPatientDentition] = useState<"adult" | "child">("adult");
   const [savingDentition, setSavingDentition] = useState(false);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
+  const [clinicalConsultations, setClinicalConsultations] = useState<ClinicalConsultation[]>([]);
+  const [selectedTreatmentHistoryId, setSelectedTreatmentHistoryId] = useState<number | null>(null);
+  const [updatingTreatmentId, setUpdatingTreatmentId] = useState<number | null>(null);
+  const [plannedConsultationDrafts, setPlannedConsultationDrafts] = useState<Record<number, string>>({});
+  const [savingPlannedConsultationsId, setSavingPlannedConsultationsId] = useState<number | null>(null);
   const [treatmentGroups, setTreatmentGroups] = useState<TreatmentCatalogGroup[]>([]);
   const [practitionerOptions, setPractitionerOptions] = useState<string[]>([]);
   const [finances, setFinances] = useState<TreatmentFinance[]>([]);
@@ -368,6 +386,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [consultationError, setConsultationError] = useState("");
   const [consultationForm, setConsultationForm] = useState({
     date: new Date().toISOString().slice(0, 10),
+    treatmentId: "",
     reason: "",
     diagnosis: "",
     anamnesis: "",
@@ -394,7 +413,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   });
   const [savingTreatment, setSavingTreatment] = useState(false);
   const [treatmentForm, setTreatmentForm] = useState({
-    phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire" as Treatment["status"],
+    phase: "Phase 1", treatment: "", teeth: "", amount: "", plannedConsultations: "1", status: "À faire" as Treatment["status"],
     dentist: "", plannedDate: new Date().toISOString().slice(0, 10),
   });
 
@@ -540,6 +559,23 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       })
       .then(({ data }) => setTreatments(data))
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Chargement du plan impossible."));
+  }, [p.id]);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/consultations?patientId=${p.id}`, { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error ?? "Chargement de l’historique des consultations impossible.");
+        return body as { data: ClinicalConsultation[] };
+      })
+      .then(({ data }) => {
+        if (active) setClinicalConsultations(data.filter((item) => item.source === "clinical"));
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Chargement de l’historique des consultations impossible.");
+      });
+    return () => { active = false; };
   }, [p.id]);
 
   useEffect(() => {
@@ -840,14 +876,22 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         body: JSON.stringify({
           patientId: p.id,
           ...consultationForm,
+          treatmentId: consultationForm.treatmentId ? Number(consultationForm.treatmentId) : null,
           nextAppointmentDate: consultationForm.nextAppointmentDate || null,
         }),
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error ?? "Enregistrement de la consultation impossible.");
+      if (consultationForm.treatmentId) {
+        const treatmentId = Number(consultationForm.treatmentId);
+        setTreatments((current) => current.map((item) =>
+          item.id === treatmentId && item.status === "À faire" ? { ...item, status: "En cours" } : item,
+        ));
+      }
       setConsultationOpen(false);
       setConsultationForm({
         date: new Date().toISOString().slice(0, 10),
+        treatmentId: "",
         reason: "",
         diagnosis: "",
         anamnesis: "",
@@ -856,10 +900,71 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         nextAppointmentDate: "",
       });
       setSuccess("La consultation a été enregistrée dans le dossier médical.");
+      void refreshClinicalConsultations().catch((refreshError: unknown) => {
+        setError(refreshError instanceof Error ? refreshError.message : "Actualisation des consultations impossible.");
+      });
     } catch (saveError) {
       setConsultationError(saveError instanceof Error ? saveError.message : "Enregistrement de la consultation impossible.");
     } finally {
       setConsultationSaving(false);
+    }
+  }
+
+  async function refreshClinicalConsultations() {
+    const response = await fetch(`/api/consultations?patientId=${p.id}`, { cache: "no-store" });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.error ?? "Actualisation des consultations impossible.");
+    setClinicalConsultations((body as { data: ClinicalConsultation[] }).data.filter((item) => item.source === "clinical"));
+  }
+
+  async function updateTreatmentStatus(treatmentId: number, status: Treatment["status"]) {
+    setUpdatingTreatmentId(treatmentId);
+    setError("");
+    try {
+      const response = await fetch(`/api/patients/${p.id}/treatments`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ treatmentId, status }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Modification du statut de l’acte impossible.");
+      setTreatments((current) => current.map((item) => item.id === treatmentId ? { ...item, status } : item));
+      setSuccess(status === "Terminé" ? "Acte marqué comme terminé." : "Statut de l’acte mis à jour.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Modification du statut de l’acte impossible.");
+    } finally {
+      setUpdatingTreatmentId(null);
+    }
+  }
+
+  async function updatePlannedConsultations(treatmentId: number, plannedConsultations: number) {
+    if (!Number.isInteger(plannedConsultations) || plannedConsultations < 1) {
+      setError("Le nombre de consultations prévues doit être supérieur à zéro.");
+      return;
+    }
+    setSavingPlannedConsultationsId(treatmentId);
+    setError("");
+    try {
+      const response = await fetch(`/api/patients/${p.id}/treatments`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ treatmentId, plannedConsultations }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Modification du nombre de consultations impossible.");
+      setTreatments((current) => current.map((item) =>
+        item.id === treatmentId ? { ...item, plannedConsultations } : item,
+      ));
+      setPlannedConsultationDrafts((current) => {
+        const next = { ...current };
+        delete next[treatmentId];
+        return next;
+      });
+      setSuccess("Nombre de consultations prévues mis à jour.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Modification du nombre de consultations impossible.");
+    } finally {
+      setSavingPlannedConsultationsId(null);
     }
   }
 
@@ -907,6 +1012,28 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   ].filter(Boolean);
   const precautions = flags.length > 0 ? flags.join(" · ") : "Aucune précaution signalée";
   const agreedTotal = finances.reduce((total, item) => total + toMilli(item.totalAgreed), 0) / 1000;
+  const plannedConsultationsTotal = treatments.reduce(
+    (total, item) => total + Math.max(1, item.plannedConsultations || 1),
+    0,
+  );
+  const completedConsultationsTotal = treatments.reduce((total, item) => {
+    if (item.status === "Terminé") return total + Math.max(1, item.plannedConsultations || 1);
+    const completedConsultations = clinicalConsultations.filter((consultation) => consultation.treatmentId === item.id).length;
+    return total + Math.min(completedConsultations, Math.max(1, item.plannedConsultations || 1));
+  }, 0);
+  const treatmentProgress = treatments.length
+    ? Math.min(99, Math.round((completedConsultationsTotal / plannedConsultationsTotal) * 100))
+    : 0;
+  const allTreatmentsCompleted = treatments.length > 0 && treatments.every((item) => item.status === "Terminé");
+  const displayedTreatmentProgress = allTreatmentsCompleted ? 100 : treatmentProgress;
+  const selectedHistoryTreatment = treatments.find((item) => item.id === selectedTreatmentHistoryId) ?? null;
+  const historyConsultations = clinicalConsultations
+    .filter((consultation) => selectedTreatmentHistoryId === null || consultation.treatmentId === selectedTreatmentHistoryId)
+    .sort((first, second) =>
+      second.consultationDate.localeCompare(first.consultationDate) || second.id - first.id,
+    );
+  const agreedPriceChanged = selectedFinance !== null
+    && toMilli(priceForm.totalAgreed) !== toMilli(selectedFinance.totalAgreed);
   const orderedClinicalStatuses = [...new Map(
     [...clinicalStatuses, ...customClinicalStatuses].map((status) => [status.toLocaleLowerCase(), status]),
   ).values()].sort((first, second) => {
@@ -966,7 +1093,11 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         const response = await fetch(`/api/patients/${p.id}/treatments`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...treatmentForm, amount: Number(treatmentForm.amount || 0) }),
+          body: JSON.stringify({
+            ...treatmentForm,
+            amount: Number(treatmentForm.amount || 0),
+            plannedConsultations: Number(treatmentForm.plannedConsultations),
+          }),
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error ?? "Enregistrement du traitement impossible.");
@@ -975,7 +1106,7 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         setTreatments(result.data);
         await refreshFinances();
         setTreatmentOpen(false);
-        setTreatmentForm({ phase: "Phase 1", treatment: "", teeth: "", amount: "", status: "À faire", dentist: practitionerOptions.length === 1 ? practitionerOptions[0] : "", plannedDate: new Date().toISOString().slice(0, 10) });
+        setTreatmentForm({ phase: "Phase 1", treatment: "", teeth: "", amount: "", plannedConsultations: "1", status: "À faire", dentist: practitionerOptions.length === 1 ? practitionerOptions[0] : "", plannedDate: new Date().toISOString().slice(0, 10) });
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : "Enregistrement du traitement impossible.");
       } finally {
@@ -1034,6 +1165,9 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="rounded-md border border-line px-2 py-1 text-[10px] text-slate-400" title="Glisser pour déplacer">⋮⋮</span>
+                  <button type="button" onClick={() => { setConsultationForm((current) => ({ ...current, treatmentId: "" })); setConsultationOpen(true); }} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+                    Nouvelle
+                  </button>
                   <button type="button" onClick={() => router.push(`/patients/${p.id}/consultations`)} className="rounded-lg border border-accent/30 bg-accent/5 px-3 py-2 text-xs font-semibold text-accent hover:bg-accent/10">
                     Détails
                   </button>
@@ -1074,8 +1208,8 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               <div><h2 className="text-base font-bold text-ink">Plan de traitement</h2><p className="text-xs text-slate-400">Étapes de soins actives</p></div>
               <button type="button" onClick={() => setTreatmentOpen(true)} className="flex items-center gap-1 text-xs font-semibold text-accent"><Icon name="plus" size={12} /> Ajouter</button>
             </div>
-            <div className="mt-3 h-1 rounded-full bg-slate-100"><div className="h-1 rounded-full bg-accent" style={{ width: `${treatments.length ? Math.round((treatments.filter((item) => item.status === "Terminé").length / treatments.length) * 100) : 0}%` }} /></div>
-            <p className="mt-2 text-xs text-slate-400">{treatments.length ? `${Math.round((treatments.filter((item) => item.status === "Terminé").length / treatments.length) * 100)}% du plan terminé` : "0% du plan terminé"}</p>
+            <div className="mt-3 h-1 rounded-full bg-slate-100"><div className="h-1 rounded-full bg-accent transition-all" style={{ width: `${displayedTreatmentProgress}%` }} /></div>
+            <p className="mt-2 text-xs text-slate-400">{displayedTreatmentProgress}% du plan réalisé</p>
             {treatments.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-7 text-center">
                 <span className="mb-2 grid h-9 w-9 place-items-center rounded-xl bg-accent/10 text-accent"><Icon name="search" size={16} /></span>
@@ -1084,27 +1218,124 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               </div>
             ) : (
               <div className="mt-3 space-y-2">
-                {treatments.map((item) => (
-                  <div key={item.id} className="rounded-xl border border-line bg-white p-3 transition hover:border-violet-200 hover:bg-violet-50/30">
+                {treatments.map((item) => {
+                  const linkedConsultations = clinicalConsultations
+                    .filter((consultation) => consultation.treatmentId === item.id)
+                    .sort((first, second) =>
+                      second.consultationDate.localeCompare(first.consultationDate) || second.id - first.id,
+                    );
+                  const finance = finances.find((entry) => entry.treatmentId === item.id);
+                  const plannedConsultationsDraft = plannedConsultationDrafts[item.id] ?? String(item.plannedConsultations);
+                  const plannedConsultationsChanged = Number(plannedConsultationsDraft) !== item.plannedConsultations;
+                  return (
+                  <div key={item.id} className={`rounded-xl border p-3 transition ${selectedTreatmentHistoryId === item.id ? "border-accent bg-accent/5" : "border-line bg-white hover:border-violet-200 hover:bg-violet-50/30"}`}>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex min-w-0 items-start gap-2.5">
                         <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${item.status === "Terminé" ? "bg-emerald-50 text-emerald-600" : item.status === "En cours" ? "bg-blue-50 text-blue-600" : "bg-amber-50 text-amber-600"}`}>
                           <Icon name="tooth" size={15} />
                         </span>
                         <div className="min-w-0">
-                          <p className="wrap-break-word text-sm font-semibold text-ink">{item.treatment}</p>
+                          <button
+                            type="button"
+                            aria-pressed={selectedTreatmentHistoryId === item.id}
+                            onClick={() => setSelectedTreatmentHistoryId((current) => current === item.id ? null : item.id)}
+                            className="wrap-break-word text-left text-sm font-semibold text-ink hover:text-accent"
+                          >
+                            {item.treatment}
+                          </button>
                           <p className="mt-1 text-xs text-slate-400">{item.phase}{item.teeth ? ` · Dent(s) ${item.teeth}` : ""}</p>
                         </div>
                       </div>
-                      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-semibold ${item.status === "Terminé" ? "bg-emerald-50 text-emerald-600" : item.status === "En cours" ? "bg-blue-50 text-blue-600" : "bg-amber-50 text-amber-600"}`}>{item.status}</span>
+                      <select
+                        aria-label={`Statut de l’acte ${item.treatment}`}
+                        value={item.status}
+                        disabled={updatingTreatmentId === item.id}
+                        onChange={(event) => void updateTreatmentStatus(item.id, event.target.value as Treatment["status"])}
+                        className={`rounded-lg border border-line px-2 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                          item.status === "Terminé" ? "bg-emerald-50 text-emerald-700"
+                            : item.status === "En cours" ? "bg-blue-50 text-blue-700"
+                              : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {(item.status === "À faire"
+                          ? ["À faire", "En cours", "Terminé"]
+                          : item.status === "En cours" ? ["En cours", "Terminé"] : ["Terminé"]
+                        ).map((status) => <option key={status}>{status}</option>)}
+                      </select>
                     </div>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-2 text-xs text-slate-500">
                       <span>{item.dentist}</span>
                       <span>{formatDate(item.plannedDate)}</span>
                       <span className="font-semibold text-ink">{formatMoney(Number(item.amount))}</span>
                     </div>
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void updatePlannedConsultations(item.id, Number(plannedConsultationsDraft));
+                      }}
+                      className="mt-3 flex flex-wrap items-end gap-2 border-t border-line pt-3"
+                    >
+                      <label className="text-xs font-semibold text-slate-500">
+                        Consultations prévues
+                        <input
+                          required
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={plannedConsultationsDraft}
+                          onChange={(event) => setPlannedConsultationDrafts((current) => ({ ...current, [item.id]: event.target.value }))}
+                          className="mt-1 block w-28 rounded-lg border border-line px-2.5 py-1.5 text-sm outline-none focus:border-accent"
+                        />
+                      </label>
+                      {plannedConsultationsChanged && (
+                        <Button type="submit" className="px-2.5 py-1.5 text-xs" disabled={savingPlannedConsultationsId === item.id}>
+                          {savingPlannedConsultationsId === item.id ? "Enregistrement…" : "Mettre à jour"}
+                        </Button>
+                      )}
+                    </form>
+                    <div className="mt-3 border-t border-line pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-600">Consultations liées · {linkedConsultations.length}/{item.plannedConsultations}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConsultationForm((current) => ({ ...current, treatmentId: String(item.id) }));
+                            setConsultationOpen(true);
+                          }}
+                          className="text-xs font-semibold text-accent hover:underline"
+                        >
+                          Ajouter une consultation
+                        </button>
+                      </div>
+                      {linkedConsultations.length === 0 ? (
+                        <p className="mt-2 text-xs text-slate-400">Aucune consultation liée à cet acte.</p>
+                      ) : (
+                        <ul className="mt-2 max-h-36 space-y-2 overflow-y-auto">
+                          {linkedConsultations.map((consultation) => (
+                            <li key={consultation.id} className="rounded-lg bg-slate-50 px-3 py-2">
+                              <p className="text-xs font-semibold text-ink">{formatDate(consultation.consultationDate)} · {consultation.consultationType}</p>
+                              <p className="mt-1 text-[11px] text-slate-500">{consultation.practitioner}</p>
+                              {(consultation.diagnosis || consultation.treatment) && (
+                                <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{[consultation.diagnosis, consultation.treatment].filter(Boolean).join(" · ")}</p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                    {finance && (
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                          <span className="text-slate-500">Prix : <strong className="text-ink">{formatMoney(Number(finance.totalAgreed))}</strong></span>
+                          <span className="text-emerald-700">Payé : <strong>{formatMoney(Number(finance.totalPaid))}</strong></span>
+                          <span className="text-amber-700">Solde : <strong>{formatMoney(Number(finance.remaining))}</strong></span>
+                        </div>
+                        <Button className="px-2.5 py-1.5 text-xs" onClick={() => void openFinanceDetails(finance)}>Détails / paiement</Button>
+                      </div>
+                    )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -1121,8 +1352,37 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
             </div>
           </Card>
           <Card>
-            <div className="flex items-start justify-between"><div><h2 className="text-base font-bold text-ink">Historique du patient</h2><p className="text-xs text-slate-400">Parcours médical et administratif</p></div><button type="button" className="text-xs font-semibold text-accent">Tout voir</button></div>
-            <div className="mt-4 flex gap-3"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-accent ring-4 ring-accent/10" /><div><p className="text-sm font-semibold text-ink">Rendez-vous</p><p className="text-xs text-slate-400">{p.lastVisit ? formatDate(p.lastVisit) : "Aucun rendez-vous enregistré"} · Consultation · Arrivé</p></div></div>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-ink">Historique des consultations</h2>
+                <p className="text-xs text-slate-400">{selectedHistoryTreatment ? `Acte : ${selectedHistoryTreatment.treatment}` : "Toutes les consultations cliniques du patient"}</p>
+              </div>
+              {selectedHistoryTreatment && (
+                <button type="button" onClick={() => setSelectedTreatmentHistoryId(null)} className="text-xs font-semibold text-accent">
+                  Tout voir
+                </button>
+              )}
+            </div>
+            {historyConsultations.length === 0 ? (
+              <p className="mt-4 rounded-lg bg-slate-50 px-3 py-5 text-center text-xs text-slate-500">
+                {selectedHistoryTreatment ? "Aucune consultation liée à cet acte." : "Aucune consultation clinique enregistrée."}
+              </p>
+            ) : (
+              <ul className="mt-3 max-h-72 space-y-2 overflow-y-auto">
+                {historyConsultations.map((consultation) => (
+                  <li key={consultation.id} className="flex gap-3 rounded-lg bg-slate-50 px-3 py-2">
+                    <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent ring-4 ring-accent/10" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-ink">{formatDate(consultation.consultationDate)} · {consultation.consultationType}</p>
+                      <p className="mt-1 text-[11px] text-slate-500">{consultation.practitioner}</p>
+                      {(consultation.diagnosis || consultation.treatment) && (
+                        <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{[consultation.diagnosis, consultation.treatment].filter(Boolean).join(" · ")}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
           <Card>
             <h2 className="text-base font-bold text-ink">Coordonnées</h2><p className="text-xs text-slate-400">Informations administratives</p>
@@ -1131,76 +1391,6 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
           </Card>
         </div>
       </div>
-
-      <Card className="mt-4">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h2 className="text-base font-bold text-ink">Suivi financier par traitement</h2>
-            <p className="text-xs text-slate-400">Chaque paiement et solde reste rattaché à son traitement médical.</p>
-          </div>
-          <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-            Créances : {financeLoading ? "…" : formatMoney(remainingTotal)}
-          </span>
-        </div>
-        {financeLoading ? (
-          <p className="py-6 text-center text-sm text-slate-400">Chargement du suivi financier…</p>
-        ) : finances.length === 0 ? (
-          <p className="rounded-lg bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-            Aucun traitement médical à suivre financièrement. Ajoutez d’abord un traitement au plan de soins ; il apparaîtra ici sans créer de doublon.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-190 text-left text-sm">
-              <thead className="border-b border-line text-xs text-slate-400">
-                <tr>
-                  <th className="px-3 py-3 font-semibold">Traitement / acte</th>
-                  <th className="px-3 py-3 font-semibold">Date</th>
-                  <th className="px-3 py-3 text-right font-semibold">Prix total</th>
-                  <th className="px-3 py-3 text-right font-semibold">Payé</th>
-                  <th className="px-3 py-3 text-right font-semibold">Solde</th>
-                  <th className="px-3 py-3 font-semibold">Statut</th>
-                  <th className="px-3 py-3 text-right font-semibold">Détails</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {finances.map((item) => (
-                  <tr key={item.treatmentId} className="hover:bg-slate-50/70">
-                    <td className="px-3 py-3">
-                      <p className="font-semibold text-ink">{item.treatment}</p>
-                      <p className="text-xs text-slate-400">{item.phase}{item.teeth ? ` · Dent(s) ${item.teeth}` : ""}</p>
-                    </td>
-                    <td className="px-3 py-3 text-slate-500">{formatDate(item.treatmentDate)}</td>
-                    <td className="px-3 py-3 text-right text-slate-600">{formatMoney(Number(item.totalAgreed))}</td>
-                    <td className="px-3 py-3 text-right text-emerald-700">{formatMoney(Number(item.totalPaid))}</td>
-                    <td className="px-3 py-3 text-right font-semibold text-amber-700">{formatMoney(Number(item.remaining))}</td>
-                    <td className="px-3 py-3">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${
-                        item.financialStatus === "PAYE" ? "bg-emerald-50 text-emerald-700"
-                          : item.financialStatus === "PARTIELLEMENT_PAYE" ? "bg-blue-50 text-blue-700"
-                            : "bg-amber-50 text-amber-700"
-                      }`}>
-                        {item.financialStatus === "PAYE" ? "Payé" : item.financialStatus === "PARTIELLEMENT_PAYE" ? "Partiellement payé" : "Impayé"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-right">
-                      <Button className="px-2.5 py-1.5 text-xs" onClick={() => void openFinanceDetails(item)}>Détails / paiement</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot className="border-t border-line bg-slate-50/70 text-sm font-bold text-ink">
-                <tr>
-                  <td className="px-3 py-3" colSpan={2}>Totaux patient</td>
-                  <td className="px-3 py-3 text-right">{formatMoney(agreedTotal)}</td>
-                  <td className="px-3 py-3 text-right text-emerald-700">{formatMoney(paidTotal)}</td>
-                  <td className="px-3 py-3 text-right text-amber-700">{formatMoney(remainingTotal)}</td>
-                  <td colSpan={2} />
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        )}
-      </Card>
 
       {selectedFinance && (
         <Modal title={`Finances · ${selectedFinance.treatment}`} wide onClose={() => setSelectedFinance(null)}>
@@ -1244,8 +1434,9 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                     <label className="text-xs font-semibold text-slate-500">Nouveau prix (DT) *
                       <input required type="number" min="0" step="0.001" value={priceForm.totalAgreed} onChange={(event) => setPriceForm((current) => ({ ...current, totalAgreed: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
                     </label>
-                    <label className="text-xs font-semibold text-slate-500">Motif *
-                      <input required maxLength={255} value={priceForm.reason} onChange={(event) => setPriceForm((current) => ({ ...current, reason: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+                    <label className="text-xs font-semibold text-slate-500">Motif{agreedPriceChanged ? " *" : ""}
+                      <input required={agreedPriceChanged} maxLength={255} value={priceForm.reason} onChange={(event) => setPriceForm((current) => ({ ...current, reason: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+                      <span className="mt-1 block font-normal text-slate-400">Obligatoire uniquement si le prix change.</span>
                     </label>
                   </div>
                   <div className="mt-4 flex justify-end">
@@ -1310,6 +1501,10 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
               </label>
               <label className="text-xs font-semibold text-slate-500">Montant (DT) *
                 <input required type="number" min="0" step="0.001" value={treatmentForm.amount} onChange={(event) => setTreatmentForm((current) => ({ ...current, amount: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+              </label>
+              <label className="text-xs font-semibold text-slate-500">Consultations prévues *
+                <input required type="number" min="1" max="100" step="1" value={treatmentForm.plannedConsultations} onChange={(event) => setTreatmentForm((current) => ({ ...current, plannedConsultations: event.target.value }))} className="mt-1 w-full rounded-lg border border-line px-3 py-2.5 text-sm outline-none focus:border-accent" />
+                <span className="mt-1 block font-normal text-slate-400">Utilisé pour calculer la progression de l’acte.</span>
               </label>
               <label className="text-xs font-semibold text-slate-500">Statut
                 <select value={treatmentForm.status} onChange={(event) => setTreatmentForm((current) => ({ ...current, status: event.target.value as Treatment["status"] }))} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-accent">
@@ -1551,6 +1746,28 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
                 Date de consultation
                 <input type="date" required className={patientFormControlClass} value={consultationForm.date} onChange={(event) => setConsultationForm((current) => ({ ...current, date: event.target.value }))} />
               </label>
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="consultation-treatment" className="text-xs font-semibold text-slate-700">Acte suivi</label>
+                  {treatments.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConsultationOpen(false);
+                        setTreatmentOpen(true);
+                      }}
+                      className="text-xs font-semibold text-accent hover:underline"
+                    >
+                      Ajouter un acte prédéfini
+                    </button>
+                  )}
+                </div>
+                <select id="consultation-treatment" value={consultationForm.treatmentId} onChange={(event) => setConsultationForm((current) => ({ ...current, treatmentId: event.target.value }))} className={patientFormControlClass}>
+                  <option value="">Consultation générale</option>
+                  {treatments.map((item) => <option key={item.id} value={item.id}>{item.treatment}{item.teeth ? ` · Dent(s) ${item.teeth}` : ""} · {item.status}</option>)}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400">La liste contient les actes déjà ajoutés au plan de soins du patient.</p>
+              </div>
               <label className="text-xs font-semibold text-slate-700">
                 Motif de consultation
                 <input required maxLength={255} className={patientFormControlClass} value={consultationForm.reason} onChange={(event) => setConsultationForm((current) => ({ ...current, reason: event.target.value }))} />

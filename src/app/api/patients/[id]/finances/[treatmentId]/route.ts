@@ -9,7 +9,7 @@ type Params = { id: string; treatmentId: string };
 const amountSchema = z.string().regex(/^(?:0|[1-9]\d{0,8})(?:\.\d{1,3})?$/, "Montant invalide (9 chiffres et 3 décimales maximum).");
 const priceSchema = z.object({
   totalAgreed: amountSchema,
-  reason: z.string().trim().min(1, "La raison de la modification est obligatoire.").max(255),
+  reason: z.string().trim().max(255).default(""),
 });
 
 function positiveId(value: string, label: string) {
@@ -99,6 +99,9 @@ export const PATCH = withAuth<Params>(
       }
       const changed = decimalToMilli(previousAmount) !== decimalToMilli(parsed.data.totalAgreed);
       if (changed) {
+        if (!parsed.data.reason) {
+          throw new HttpError(400, "Le motif est obligatoire lorsque le prix est modifié.");
+        }
         await connection.query(
           `UPDATE treatment_finances SET total_agreed = ?
             WHERE id = ? AND tenant_id = ? AND patient_id = ? AND treatment_id = ?`,

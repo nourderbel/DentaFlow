@@ -38,6 +38,19 @@ async function ensureDocumentCategoriesTable(tenantId: number) {
   }
 }
 
+async function ensureDocumentConsultationColumn() {
+  const columns = await getPool().query(
+    `SELECT COLUMN_NAME AS name FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'patient_documents'
+        AND COLUMN_NAME = 'consultation_id'`,
+  );
+  if (!columns.length) {
+    await getPool().query(
+      "ALTER TABLE patient_documents ADD COLUMN consultation_id BIGINT UNSIGNED NULL AFTER patient_id",
+    );
+  }
+}
+
 function parsePatientId(value: string) {
   const id = Number(value);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, "Identifiant patient invalide.");
@@ -78,15 +91,20 @@ function mimeTypeFor(extension: string) {
 export const GET = withAuth<Params>(async (_request, session, { id }) => {
   const patientId = parsePatientId(id);
   await ensurePatientExists(session.tenantId, patientId);
+  await ensureDocumentConsultationColumn();
   const rows = await getPool().query(
-    `SELECT id, document_type AS category, filename AS fileName, mime_type AS mimeType,
+    `SELECT id, consultation_id AS consultationId, document_type AS category, filename AS fileName, mime_type AS mimeType,
             size_bytes AS fileSize, created_at AS uploadedAt
        FROM patient_documents
       WHERE tenant_id = ? AND patient_id = ? AND deleted_at IS NULL
       ORDER BY created_at DESC, id DESC`,
     [session.tenantId, patientId],
   );
-  return NextResponse.json({ data: rows }, { headers: { "Cache-Control": "no-store" } });
+  const data = rows.map((row: Record<string, unknown>) => ({
+    ...row,
+    consultationId: row.consultationId === null ? null : Number(row.consultationId),
+  }));
+  return NextResponse.json({ data }, { headers: { "Cache-Control": "no-store" } });
 });
 
 export const POST = withAuth<Params>(
@@ -94,6 +112,7 @@ export const POST = withAuth<Params>(
     const patientId = parsePatientId(id);
     await ensurePatientExists(session.tenantId, patientId);
     await ensureDocumentCategoriesTable(session.tenantId);
+    await ensureDocumentConsultationColumn();
 
     let formData: FormData;
     try {
@@ -103,9 +122,24 @@ export const POST = withAuth<Params>(
     }
     const file = formData.get("file");
     const categoryValue = formData.get("category");
+    const consultationIdValue = formData.get("consultationId");
     if (!(file instanceof File)) throw new HttpError(400, "Sélectionnez un fichier à ajouter.");
     if (typeof categoryValue !== "string" || !categoryValue.trim()) {
       throw new HttpError(400, "Catégorie de document invalide.");
+    }
+    let consultationId: number | null = null;
+    if (consultationIdValue !== null && consultationIdValue !== "") {
+      if (typeof consultationIdValue !== "string") throw new HttpError(400, "Consultation associée invalide.");
+      consultationId = Number(consultationIdValue);
+      if (!Number.isSafeInteger(consultationId) || consultationId < 1) {
+        throw new HttpError(400, "Consultation associée invalide.");
+      }
+      const consultations = await getPool().query(
+        `SELECT id FROM patient_consultations
+          WHERE id = ? AND tenant_id = ? AND patient_id = ? LIMIT 1`,
+        [consultationId, session.tenantId, patientId],
+      );
+      if (!consultations.length) throw new HttpError(404, "Consultation introuvable pour ce patient.");
     }
     const categoryRows = await getPool().query(
       `SELECT id FROM patient_document_categories
@@ -134,12 +168,13 @@ export const POST = withAuth<Params>(
       const inserted = await withTransaction(async (connection) => {
         const result = await connection.query(
           `INSERT INTO patient_documents
-            (tenant_id, patient_id, document_type, filename, storage_key, mime_type, size_bytes, uploaded_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [session.tenantId, patientId, categoryName, fileName, storageKey, mimeType, bytes.length, session.userId],
+            (tenant_id, patient_id, consultation_id, document_type, filename, storage_key, mime_type, size_bytes, uploaded_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [session.tenantId, patientId, consultationId, categoryName, fileName, storageKey, mimeType, bytes.length, session.userId],
         );
         await audit(connection, session.tenantId, session.userId, "CREATE", "patient_document", result.insertId, {
           patient_id: patientId,
+          consultation_id: consultationId,
           category: categoryName,
           file_name: fileName,
           file_size: bytes.length,
@@ -148,7 +183,7 @@ export const POST = withAuth<Params>(
       });
 
       return NextResponse.json({
-        data: { id: inserted, category: categoryName, fileName, mimeType, fileSize: bytes.length, uploadedAt: new Date().toISOString() },
+        data: { id: inserted, consultationId, category: categoryName, fileName, mimeType, fileSize: bytes.length, uploadedAt: new Date().toISOString() },
       }, { status: 201, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       await removeMedicalDocument(storageKey);

@@ -35,6 +35,7 @@ async function ensureDocumentCategoriesTable(tenantId: number) {
        ON DUPLICATE KEY UPDATE is_active = 1`,
       [tenantId, name, index],
     );
+
   }
 }
 
@@ -109,14 +110,14 @@ export const GET = withAuth<Params>(async (_request, session, { id }) => {
 
 export const POST = withAuth<Params>(
   async (request, session, { id }) => {
-    const patientId = parsePatientId(id);
-    await ensurePatientExists(session.tenantId, patientId);
+    const patientId = parsePatientId(id); 
+    await ensurePatientExists(session.tenantId, patientId); 
     await ensureDocumentCategoriesTable(session.tenantId);
-    await ensureDocumentConsultationColumn();
+    await ensureDocumentConsultationColumn(); 
 
     let formData: FormData;
     try {
-      formData = await request.formData();
+      formData = await request.formData(); 
     } catch {
       throw new HttpError(400, "Formulaire de dépôt de document invalide.");
     }

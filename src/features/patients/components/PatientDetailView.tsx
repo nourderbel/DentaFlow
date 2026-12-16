@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
-import { useCallback, useEffect, useId, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -287,6 +287,7 @@ type TreatmentCatalogGroup = { label: string; options: string[] };
 
 type ClinicalConsultation = {
   id: number;
+  consultationNumber: string;
   source: "appointment" | "clinical";
   treatmentId: number | null;
   consultationDate: string;
@@ -296,6 +297,13 @@ type ClinicalConsultation = {
   recommendations: string | null;
   practitioner: string;
   recordings: Array<{ id: number }>;
+};
+type PatientMedicalDocument = {
+  id: number | string;
+  consultationId: number | null;
+  category: string;
+  fileName: string;
+  uploadedAt: string;
 };
 
 type TreatmentFinance = {
@@ -346,6 +354,18 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
   const [savingDentition, setSavingDentition] = useState(false);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [clinicalConsultations, setClinicalConsultations] = useState<ClinicalConsultation[]>([]);
+  const [patientDocuments, setPatientDocuments] = useState<PatientMedicalDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
+  const [documentsError, setDocumentsError] = useState("");
+  const [documentCategories, setDocumentCategories] = useState<string[]>([]);
+  const [documentCategory, setDocumentCategory] = useState("");
+  const [addingDocumentCategory, setAddingDocumentCategory] = useState(false);
+  const [newDocumentCategory, setNewDocumentCategory] = useState("");
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentSaving, setDocumentSaving] = useState(false);
+  const [documentCategoriesLoading, setDocumentCategoriesLoading] = useState(true);
+  const [documentCategoriesError, setDocumentCategoriesError] = useState("");
+  const documentInputRef = useRef<HTMLInputElement>(null);
   const [consultationDocumentCounts, setConsultationDocumentCounts] = useState<Record<number, number>>({});
   const [selectedTreatmentHistoryId, setSelectedTreatmentHistoryId] = useState<number | null>(null);
   const [updatingTreatmentId, setUpdatingTreatmentId] = useState<number | null>(null);
@@ -586,10 +606,11 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body.error ?? "Chargement des documents médicaux impossible.");
-        return body as { data: Array<{ consultationId: number | null }> };
+        return body as { data: PatientMedicalDocument[] };
       })
       .then(({ data }) => {
         if (!active) return;
+        setPatientDocuments(data);
         const counts: Record<number, number> = {};
         for (const document of data) {
           if (document.consultationId !== null) {
@@ -599,10 +620,33 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
         setConsultationDocumentCounts(counts);
       })
       .catch((loadError: unknown) => {
-        if (active) setError(loadError instanceof Error ? loadError.message : "Chargement des documents médicaux impossible.");
+        if (active) setDocumentsError(loadError instanceof Error ? loadError.message : "Chargement des documents médicaux impossible.");
+      })
+      .finally(() => {
+        if (active) setDocumentsLoading(false);
       });
     return () => { active = false; };
   }, [p.id]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/document-categories", { cache: "no-store" })
+      .then(async (response) => {
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.error ?? "Chargement des catégories de documents impossible.");
+        return body as { data: string[] };
+      })
+      .then(({ data }) => {
+        if (active) setDocumentCategories(data);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setDocumentCategoriesError(loadError instanceof Error ? loadError.message : "Chargement des catégories de documents impossible.");
+      })
+      .finally(() => {
+        if (active) setDocumentCategoriesLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -945,6 +989,70 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
 
   function openConsultationDetails(consultationId: number) {
     router.push(`/patients/${p.id}/consultations?consultationId=${consultationId}`);
+  }
+
+  async function addGeneralMedicalDocument(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!documentFile) {
+      setError("Sélectionnez un document à ajouter.");
+      return;
+    }
+    if (!documentCategory) {
+      setError("Sélectionnez une catégorie pour le document.");
+      return;
+    }
+    setDocumentSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      const formData = new FormData();
+      formData.set("file", documentFile);
+      formData.set("category", documentCategory);
+      const response = await fetch(`/api/patients/${p.id}/documents`, { method: "POST", body: formData });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Ajout du document médical impossible.");
+      setPatientDocuments((current) => [body.data as PatientMedicalDocument, ...current]);
+      setDocumentsError("");
+      setDocumentCategory("");
+      setDocumentFile(null);
+      if (documentInputRef.current) documentInputRef.current.value = "";
+      setSuccess("Document ajouté au dossier médical général.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Ajout du document médical impossible.");
+    } finally {
+      setDocumentSaving(false);
+    }
+  }
+
+  async function addGeneralDocumentCategory() {
+    const name = newDocumentCategory.trim().replace(/\s+/g, " ");
+    if (!name) {
+      setError("Saisissez le nom de la nouvelle catégorie.");
+      return;
+    }
+    setDocumentSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/document-categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error ?? "Ajout de la catégorie impossible.");
+      const refreshed = await fetch("/api/document-categories", { cache: "no-store" });
+      const refreshedBody = await refreshed.json().catch(() => ({}));
+      if (!refreshed.ok) throw new Error(refreshedBody.error ?? "Actualisation des catégories impossible.");
+      const categories = (refreshedBody as { data: string[] }).data;
+      setDocumentCategories(categories);
+      setDocumentCategory(name);
+      setNewDocumentCategory("");
+      setAddingDocumentCategory(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Ajout de la catégorie impossible.");
+    } finally {
+      setDocumentSaving(false);
+    }
   }
 
   async function updateTreatmentStatus(treatmentId: number, status: Treatment["status"]) {
@@ -1398,6 +1506,128 @@ export function PatientDetailView({ patient: p, canArchive }: Props) {
             <h2 className="text-base font-bold text-ink">Coordonnées</h2><p className="text-xs text-slate-400">Informations administratives</p>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2"><Info label="E-mail" value={p.email} /><Info label="Adresse" value={[p.address, p.city, p.governorate].filter(Boolean).join(", ")} /></div>
             <div className="mt-2 flex gap-2"><Button className="px-2.5 py-1.5 text-xs"><Icon name="message" size={12} /> WhatsApp</Button><Button className="px-2.5 py-1.5 text-xs"><Icon name="send" size={12} /> Rappeler SMS</Button></div>
+          </Card>
+          <Card>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-ink">
+                  Documents médicaux{documentsLoading || documentsError ? "" : ` · ${patientDocuments.length}`}
+                </h2>
+                <p className="text-sm text-slate-500">Documents généraux et documents liés aux consultations</p>
+              </div>
+              <Icon name="file" size={18} className="shrink-0 text-accent" />
+            </div>
+            <p className="mt-3 text-sm text-slate-600">Ajoutez un document au dossier général, sans l’associer à une consultation.</p>
+            <form onSubmit={addGeneralMedicalDocument} className="mt-3 space-y-3 rounded-xl border border-dashed border-line bg-slate-50/60 p-3">
+              <label className="block text-sm font-semibold text-slate-700">
+                Choisir un document
+                <input
+                  ref={documentInputRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.dcm"
+                  required
+                  onChange={(event) => setDocumentFile(event.target.files?.[0] ?? null)}
+                  className="mt-1 block w-full rounded-lg border border-line bg-white text-sm file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:text-accent"
+                />
+              </label>
+              <div>
+                <span className="text-sm font-semibold text-slate-700">Catégorie</span>
+                {documentCategoriesError ? (
+                  <p role="alert" className="mt-1 text-sm text-rose-700">{documentCategoriesError}</p>
+                ) : documentCategoriesLoading ? (
+                  <p className="mt-1 text-sm text-slate-500">Chargement des catégories…</p>
+                ) : (
+                  <div className="mt-1 flex gap-2">
+                    <div className="min-w-0 flex-1">
+                      <SearchableInput
+                        required
+                        value={documentCategory}
+                        onChange={setDocumentCategory}
+                        options={documentCategories}
+                        allowCustom={false}
+                        placeholder="Rechercher une catégorie…"
+                        className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAddingDocumentCategory((current) => !current)}
+                      className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-accent/30 bg-accent/10 text-accent"
+                      title="Ajouter une catégorie"
+                      aria-label="Ajouter une catégorie"
+                    >
+                      <Icon name="plus" size={16} />
+                    </button>
+                  </div>
+                )}
+              </div>
+              {addingDocumentCategory && !documentCategoriesLoading && !documentCategoriesError && (
+                <div className="flex items-end gap-2">
+                  <label className="min-w-0 flex-1 text-sm font-semibold text-slate-700">
+                    Nouvelle catégorie
+                    <input
+                      value={newDocumentCategory}
+                      onChange={(event) => setNewDocumentCategory(event.target.value)}
+                      maxLength={120}
+                      className="mt-1 h-10 w-full rounded-lg border border-line px-3 text-sm"
+                    />
+                  </label>
+                  <Button type="button" onClick={() => void addGeneralDocumentCategory()} disabled={documentSaving} className="h-10 px-3">
+                    {documentSaving ? "Ajout…" : "Ajouter"}
+                  </Button>
+                </div>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                className="w-full"
+                disabled={documentSaving || documentCategoriesLoading || Boolean(documentCategoriesError) || !documentFile || !documentCategory}
+              >
+                {documentSaving ? "Envoi…" : "Ajouter le document"}
+              </Button>
+            </form>
+            {documentsError ? (
+              <p role="alert" className="mt-4 rounded-lg bg-rose-50 px-3 py-3 text-sm text-rose-700">{documentsError}</p>
+            ) : documentsLoading ? (
+              <p className="mt-4 text-sm text-slate-500">Chargement des documents…</p>
+            ) : patientDocuments.length === 0 ? (
+              <p className="mt-4 rounded-lg bg-slate-50 px-3 py-4 text-center text-sm text-slate-600">
+                Aucun document médical ajouté au dossier.
+              </p>
+            ) : (
+              <ul className="mt-4 max-h-96 space-y-2 overflow-y-auto">
+                {patientDocuments.map((document) => {
+                  const linkedConsultation = document.consultationId === null
+                    ? null
+                    : clinicalConsultations.find((consultation) => consultation.id === document.consultationId);
+                  return (
+                    <li key={document.id}>
+                      <a
+                        href={`/api/patients/${p.id}/documents/${document.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block rounded-xl border border-line px-3 py-3 transition hover:border-accent/40 hover:bg-accent/5"
+                      >
+                        <p className="text-sm font-semibold text-ink">{document.category}</p>
+                        <p className="mt-1 break-words text-sm text-slate-700">{document.fileName}</p>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500">
+                          <span className={`rounded-full px-2.5 py-1 font-medium ${
+                            document.consultationId === null
+                              ? "bg-slate-100 text-slate-700"
+                              : "bg-blue-50 text-blue-700"
+                          }`}>
+                            {document.consultationId === null
+                              ? "Dossier général"
+                              : `Consultation · ${linkedConsultation?.consultationNumber ?? "associée"}`}
+                          </span>
+                          <span>{formatDate(document.uploadedAt)}</span>
+                        </div>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </Card>
         </div>
       </div>
